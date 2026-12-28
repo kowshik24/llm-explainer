@@ -55,19 +55,24 @@ export class Tokenizer {
     const pattern = /'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+/gu;
     const ids = [];
     for (const [piece] of text.matchAll(pattern)) {
-      let parts = [...new TextEncoder().encode(piece)].map(b => this.byteToChar[b]);
-      while (parts.length > 1) {
-        let best = -1, bestRank = Infinity;
-        for (let i = 0; i < parts.length - 1; i++) {
-          const r = this.rank.get(parts[i] + ' ' + parts[i + 1]);
-          if (r < bestRank) [best, bestRank] = [i, r];
-        }
-        if (best < 0) break;
-        parts.splice(best, 2, parts[best] + parts[best + 1]);
-      }
-      for (const p of parts) ids.push(this.ids.get(p));
+      ids.push(...this.mergeSteps(piece).at(-1).map(p => this.ids.get(p)));
     }
     return ids;
+  }
+  // Start from single bytes and keep joining the pair that was merged earliest in training.
+  mergeSteps(piece) {
+    const parts = [...new TextEncoder().encode(piece)].map(b => this.byteToChar[b]), steps = [parts.slice()];
+    while (parts.length > 1) {
+      let best = -1, bestRank = Infinity;
+      for (let i = 0; i < parts.length - 1; i++) {
+        const r = this.rank.get(parts[i] + ' ' + parts[i + 1]);
+        if (r < bestRank) [best, bestRank] = [i, r];
+      }
+      if (best < 0) break;
+      parts.splice(best, 2, parts[best] + parts[best + 1]);
+      steps.push(parts.slice());
+    }
+    return steps;
   }
   decode(ids) {
     const bytes = ids.flatMap(id => id === this.eos ? [] : [...this.vocab[id]].map(c => this.charToByte.get(c)));
@@ -98,20 +103,21 @@ export class Model {
     const h = new Float32Array(T * d);
     for (let t = 0; t < T; t++)
       for (let i = 0; i < d; i++) h[t * d + i] = w['wte.weight'][ids[t] * d + i] + w['wpe.weight'][t * d + i];
-    const states = [h.slice()], attention = [];
+    const states = [h.slice()], blocks = [];
     for (let l = 0; l < stopAfter; l++) {
-      attention.push(this.block(h, T, `h.${l}.`));
+      blocks.push(this.block(h, T, `h.${l}.`));
       if (edit?.layer === l + 1) for (let i = 0; i < d; i++) h[edit.position * d + i] += edit.delta[i];
       states.push(l === this.layers - 1 ? this.norm(h, 'ln_f') : h.slice());
     }
-    return { ids, states, attention };
+    return { ids, states, blocks };
   }
 
+  // Updates h in place and returns every intermediate result, so the page can show them.
   block(h, T, name) {
     const { d, heads, w } = this, dh = d / heads;
-    let x = this.norm(h, name + 'ln_1');
+    const before = h.slice(), normed = this.norm(h, name + 'ln_1');
     const at = name + 'attn.attention.';
-    const q = this.linear(x, at + 'q_proj', d), k = this.linear(x, at + 'k_proj', d), v = this.linear(x, at + 'v_proj', d);
+    const q = this.linear(normed, at + 'q_proj', d), k = this.linear(normed, at + 'k_proj', d), v = this.linear(normed, at + 'v_proj', d);
     const mixed = new Float32Array(T * d), weights = new Float32Array(heads * T * T);
     for (let n = 0; n < heads; n++) for (let t = 0; t < T; t++) {
       const scores = new Float32Array(t + 1);   // only this token and earlier ones
@@ -127,15 +133,15 @@ export class Model {
     }
     const attended = this.linear(mixed, at + 'out_proj', d);
     for (let i = 0; i < h.length; i++) h[i] += attended[i];
-    x = this.linear(this.norm(h, name + 'ln_2'), name + 'mlp.c_fc', 4 * d);
+    const middle = h.slice(), neuronsIn = this.linear(this.norm(h, name + 'ln_2'), name + 'mlp.c_fc', 4 * d), neurons = new Float32Array(neuronsIn.length);
     const c = Math.sqrt(2 / Math.PI);
-    for (let i = 0; i < x.length; i++) {
-      const u = x[i];
-      x[i] = 0.5 * u * (1 + Math.tanh(c * (u + 0.044715 * u * u * u)));
+    for (let i = 0; i < neurons.length; i++) {
+      const u = neuronsIn[i];
+      neurons[i] = 0.5 * u * (1 + Math.tanh(c * (u + 0.044715 * u * u * u)));
     }
-    x = this.linear(x, name + 'mlp.c_proj', d);
-    for (let i = 0; i < h.length; i++) h[i] += x[i];
-    return { weights, q, k };
+    const thought = this.linear(neurons, name + 'mlp.c_proj', d);
+    for (let i = 0; i < h.length; i++) h[i] += thought[i];
+    return { before, normed, q, k, v, weights, mixed, attended, middle, neuronsIn, neurons, thought, after: h.slice() };
   }
 
   linear(x, name, outSize) {
@@ -160,8 +166,11 @@ export class Model {
   }
 
   // Scores for every vocabulary entry, read from the last token's final state.
-  logits(run) {
-    const { d } = this, E = this.w['wte.weight'], h = run.states[this.layers].subarray(-d);
+  logits(run) { return this.unembed(run.states[this.layers].subarray(-this.d)); }
+  // What the model would say if it stopped at this state and skipped the remaining blocks.
+  guess(state) { return this.unembed(this.norm(state, 'ln_f')); }
+  unembed(h) {
+    const { d } = this, E = this.w['wte.weight'];
     const out = new Float32Array(E.length / d);
     for (let v = 0; v < out.length; v++) out[v] = dot(E, v * d, h, 0, d);
     return out;
@@ -178,13 +187,14 @@ export class SAE {
   normalize(state) {
     return Float32Array.from(state, (v, i) => (v - this.center[i]) / this.scale);
   }
+  // Every detector's response, before only the strongest k are kept.
+  detect(x) {
+    const a = new Float32Array(this.width);
+    for (let f = 0; f < this.width; f++) a[f] = Math.max(0, dot(this.enc, f * this.n, x, 0, this.n) + this.bias[f]);
+    return a;
+  }
   encodeNormalized(x) {
-    const { n, width } = this, a = new Float32Array(width), z = new Float32Array(width);
-    for (let f = 0; f < width; f++) {
-      let sum = this.bias[f];
-      for (let i = 0; i < n; i++) sum += this.enc[f * n + i] * x[i];
-      a[f] = Math.max(0, sum);
-    }
+    const a = this.detect(x), z = new Float32Array(this.width);
     for (const f of topIndices(a, this.k)) z[f] = a[f];
     return z;
   }

@@ -14,7 +14,7 @@
 <header class="top">
   <div class="wrap">
     <h1>Inside TinyStories</h1>
-    <p>A real language model is running in this page. It learned from short children’s stories, and it is small enough to take apart. Type a sentence and look inside.</p>
+    <p>A real language model is running in this page. It learned from short children’s stories, and it is small enough to take apart. Type a sentence, then open its layers one by one.</p>
   </div>
 </header>
 
@@ -34,50 +34,30 @@
       <div id="loading" class="loading" role="status"><span id="loadText">Loading the model…</span><div class="meter"><i id="loadBar"></i></div></div>
       <div id="machine" hidden>
         <div>
-          <div class="flowScroll" tabindex="0" role="region" aria-label="Diagram of the model running on your sentence"><div id="flow"></div></div>
+          <div class="flowScroll" tabindex="0" role="region" aria-label="Diagram of the model running on your sentence"><div id="flowInner"><div id="flow"></div><div id="stage" hidden></div></div></div>
+          <button id="walk" class="go">Walk through every layer</button>
           <p class="caption" id="flowCaption"></p>
         </div>
-        <div class="output">
+        <div class="output" id="output"><div>
           <h2>What comes next?</h2>
           <div id="nextBars"></div>
           <label class="slider">Temperature <output id="tempOut">1.0</output>
             <input type="range" id="temp" min="0.1" max="2" step="0.1" value="1"></label>
           <p class="hint">Low picks the favourite almost every time. High takes risks. Select a word to add it.</p>
-        </div>
+          <button id="how">See how a word is chosen</button>
+        </div></div>
+        <div id="guide" class="guide" hidden></div>
       </div>
-    </div>
-  </section>
-
-  <section id="tokens">
-    <div class="wrap">
-      <h2>Words become points in space</h2>
-      <p>The model reads tokens, which are words or pieces of words. A dot marks a leading space. Each token owns 64 numbers that act like coordinates, and training pushed tokens used in similar ways close together. Select a token to see its nearest neighbours among all 50,257.</p>
-      <div id="chips" class="chips" role="group" aria-label="Tokens in your sentence"></div>
-      <div id="neighbours"></div>
-    </div>
-  </section>
-
-  <section id="attention">
-    <div class="wrap">
-      <h2>Tokens look back at earlier tokens</h2>
-      <p>Every block has 16 attention heads. For each token, a head decides how much to take from every token before it. Pick a block and a head, then select a square in the grid to see the arithmetic behind it. This model is so small that the whole calculation is four multiplications.</p>
-      <div class="controls">
-        <div class="seg" id="blocks" role="group" aria-label="Block"></div>
-        <button id="hardest"></button>
-      </div>
-      <div class="attn">
-        <div><h3>16 heads</h3><div id="heads" class="heads"></div></div>
-        <div><h3 id="matrixTitle"></h3><div class="scroll"><div id="matrix"></div></div></div>
-        <div id="sum" class="sum" aria-live="polite"></div>
-      </div>
-      <p class="aside">Attention shows where information could flow from. It does not prove that a word changed the answer. For that, we have to edit the model, which you will do further down.</p>
     </div>
   </section>
 
   <section id="microscope">
     <div class="wrap">
       <h2>A microscope for 64 tangled numbers</h2>
-      <p>After block 4, the last token holds everything the model knows so far in 64 numbers. No single number means much alone. A separate tool, a sparse autoencoder (SAE), tries to describe them using a few patterns from a dictionary of 128. It is attached from outside. The language model never sees it.</p>
+      <p>You have seen what every layer computes. What the numbers <em>mean</em> is a harder question. After block 4, the last token holds everything the model knows so far in 64 numbers. No single number means much alone. A separate tool, a sparse autoencoder (SAE), tries to describe them using a few patterns from a dictionary of 128. It is attached from outside. The language model never sees it. Open its four steps:</p>
+      <div class="flowScroll"><div id="scope" class="scope"></div></div>
+      <div id="scopeGuide" class="guide"></div>
+      <h3>The full dictionary</h3>
       <p id="saeStatus" class="status"></p>
       <div id="dictionary" class="dictionary" role="group" aria-label="128 learned features"></div>
       <h3>Rebuild the state from its features</h3>
@@ -98,6 +78,11 @@
       </div>
       <div id="nouns"></div>
       <p id="verdict" class="finding" aria-live="polite"></p>
+      <details id="aucBox"><summary>How were the candidate features chosen?</summary>
+        <p>The SAE was trained without labels, so nobody told it what a feature should mean. Afterwards we asked, for each group and each of the 128 features: if you draw one word from the group and one from outside, how often does the feature respond more strongly to the group’s word? The winner became that group’s candidate.</p>
+        <p>This score is called AUC. 50% is a coin flip, 100% is perfect. The choice was made on training sentences only. The last column is the fair test, with nouns and openings that played no part in the choice.</p>
+        <div id="aucTable" class="side"></div>
+      </details>
     </div>
   </section>
 
@@ -116,6 +101,10 @@
       <p id="editNote" class="finding" aria-live="polite"></p>
       <div class="controls"><button id="continueBoth" class="go">Continue both stories</button><span class="hint">Same dice rolls for both, temperature 0.7. Any difference comes from the edit.</span></div>
       <div id="both" class="both"></div>
+      <details><summary>What exactly is being edited?</summary>
+        <ol><li>The model runs normally up to block 4. The last token’s state now holds 64 numbers.</li><li>We take the feature’s own pattern, also 64 numbers, and multiply it by how far you moved the dial from its natural strength.</li><li>That is added to the state. Everything the SAE failed to explain stays exactly as it was.</li><li>Blocks 5 to 8 run on the edited state and produce a new prediction.</li></ol>
+        <p>With the dial at its natural mark, step 2 multiplies by zero, so nothing changes. That is the control: any difference you see comes from the edit. When stories continue, the edit stays on that one token and later words are left alone.</p>
+      </details>
     </div>
   </section>
 
@@ -128,6 +117,10 @@
         <button id="trainGo" class="go">Train for 1,000 steps</button>
         <span id="trainStatus" class="hint" role="status"></span>
       </div>
+      <details><summary>What happens in one training step?</summary>
+        <ol><li><b>Draw</b> 96 of the 480 recorded states at random.</li><li><b>Squeeze</b> each one through the SAE: 128 detectors, keep the strongest few, rebuild 64 numbers.</li><li><b>Measure</b> the average squared difference between rebuilt and real. That is the error in the chart.</li><li><b>Nudge</b> all 16,512 weights a little in the direction that would have made the error smaller.</li></ol>
+        <p>After 1,000 rounds the error on training sentences is tiny. The honest test is sentences it never saw, which is why the table lists both.</p>
+      </details>
       <div id="curve"></div>
       <div class="scroll" id="runs"></div>
     </div>

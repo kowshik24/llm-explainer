@@ -1,6 +1,6 @@
 # Inside TinyStories
 
-An interactive explainer that runs a real language model, [TinyStories-1M](https://huggingface.co/roneneldan/TinyStories-1M), in the browser. Type a sentence, follow attention through its eight blocks, inspect sparse autoencoder features, then change one feature and watch the prediction change. Inspired by [Transformer Explainer](https://poloclub.github.io/transformer-explainer/).
+An interactive explainer that runs a real language model, [TinyStories-1M](https://huggingface.co/roneneldan/TinyStories-1M), in the browser. Type a sentence, open every layer in place and step through what it computes (embedding, eight blocks, next word), inspect sparse autoencoder features, then change one feature and watch the prediction change. Inspired by [Transformer Explainer](https://poloclub.github.io/transformer-explainer/).
 
 The site is plain HTML, CSS and JavaScript in `docs/`. There is no build step and no server code.
 
@@ -21,7 +21,9 @@ Push the repository, then choose **Settings → Pages → Deploy from a branch �
 | Path | What it is |
 |---|---|
 | `docs/js/engine.js` | Tokenizer, model, sparse autoencoder and its training loop |
-| `docs/js/app.js` | Everything drawn on the page |
+| `docs/js/layers.js` | The diagram, its expandable layers and their explanations |
+| `docs/js/app.js` | Prompt, feature experiments, editing and training sections |
+| `docs/js/shared.js` | Page state and drawing helpers |
 | `docs/data/` | Model weights (scaled int16, 7.3 MB), tokenizer merges, SAE prompts |
 | `tools/export.py` | Regenerates `docs/data/` by running cells from `TinyStories_Visual_Lab.ipynb` |
 | `tools/parity.mjs` | Compares the JavaScript engine with PyTorch reference numbers |

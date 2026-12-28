@@ -20,8 +20,10 @@ if (only !== 'training') for (const r of JSON.parse(read('./fixtures.json'))) {
   check('token ids', gap(ids, r.ids), 0);
   check('decode round trip', tok.decode(ids) === r.text ? 0 : 1, 0);
   check('states', Math.max(...run.states.map((s, l) => gap(s, r.states[l]))), .01);
-  check('attention', Math.max(...run.attention.map((a, l) => gap(a.weights, r.attention[l]))), .001);
+  check('attention', Math.max(...run.blocks.map((a, l) => gap(a.weights, r.attention[l]))), .001);
   check('probabilities', gap(r.top.map(t => p[t]), r.p), .0005);
+  check('block parts add up', Math.max(...run.blocks.map(b => gap(b.after, b.before.map((v, i) => v + b.attended[i] + b.thought[i])))), 1e-5);
+  check('last guess is the prediction', gap(softmax(model.guess(run.blocks.at(-1).after.subarray(-model.d))), p), 1e-6);
   const z = sae.encode(run.states[sae.layer].subarray(-model.d)), f = sae.focus[0];
   check('SAE features', gap(z, r.z), .01);
   check('SAE picks the same features', gap([...z].map(Boolean), r.z.map(Boolean)), 0);
