@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inside TinyStories: a language model you can take apart</title>
+<meta name="description" content="Type a sentence and watch a real language model run in your browser. Follow attention, inspect sparse autoencoder features, then change one and see the story change.">
+<meta name="theme-color" content="#2a2783">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232a2783'/%3E%3Cpath d='M4 4h3v3H4zM9 9h3v3H9z' fill='%23fff'/%3E%3Cpath d='M9 4h3v3H9z' fill='%23ffc52e'/%3E%3Cpath d='M4 9h3v3H4z' fill='%238d8af0'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/atkinson-hyperlegible-next-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>Inside TinyStories</h1>
+    <p>A real language model is running in this page. It learned from short children’s stories, and it is small enough to take apart. Type a sentence and look inside.</p>
+  </div>
+</header>
+
+<div class="prompt" id="prompt">
+  <div class="wrap">
+    <textarea id="text" rows="1" spellcheck="false" autocomplete="off" aria-label="Sentence for the model to continue" disabled></textarea>
+    <button id="next" class="go" disabled>Add next word</button>
+    <button id="story" disabled>Write a story</button>
+  </div>
+</div>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <div class="examples" id="examples" role="group" aria-label="Example sentences"></div>
+      <p id="storyText" class="storyText" hidden></p>
+      <div id="loading" class="loading" role="status"><span id="loadText">Loading the model…</span><div class="meter"><i id="loadBar"></i></div></div>
+      <div id="machine" hidden>
+        <div>
+          <div class="flowScroll" tabindex="0" role="region" aria-label="Diagram of the model running on your sentence"><div id="flow"></div></div>
+          <p class="caption" id="flowCaption"></p>
+        </div>
+        <div class="output">
+          <h2>What comes next?</h2>
+          <div id="nextBars"></div>
+          <label class="slider">Temperature <output id="tempOut">1.0</output>
+            <input type="range" id="temp" min="0.1" max="2" step="0.1" value="1"></label>
+          <p class="hint">Low picks the favourite almost every time. High takes risks. Select a word to add it.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tokens">
+    <div class="wrap">
+      <h2>Words become points in space</h2>
+      <p>The model reads tokens, which are words or pieces of words. A dot marks a leading space. Each token owns 64 numbers that act like coordinates, and training pushed tokens used in similar ways close together. Select a token to see its nearest neighbours among all 50,257.</p>
+      <div id="chips" class="chips" role="group" aria-label="Tokens in your sentence"></div>
+      <div id="neighbours"></div>
+    </div>
+  </section>
+
+  <section id="attention">
+    <div class="wrap">
+      <h2>Tokens look back at earlier tokens</h2>
+      <p>Every block has 16 attention heads. For each token, a head decides how much to take from every token before it. Pick a block and a head, then select a square in the grid to see the arithmetic behind it. This model is so small that the whole calculation is four multiplications.</p>
+      <div class="controls">
+        <div class="seg" id="blocks" role="group" aria-label="Block"></div>
+        <button id="hardest"></button>
+      </div>
+      <div class="attn">
+        <div><h3>16 heads</h3><div id="heads" class="heads"></div></div>
+        <div><h3 id="matrixTitle"></h3><div class="scroll"><div id="matrix"></div></div></div>
+        <div id="sum" class="sum" aria-live="polite"></div>
+      </div>
+      <p class="aside">Attention shows where information could flow from. It does not prove that a word changed the answer. For that, we have to edit the model, which you will do further down.</p>
+    </div>
+  </section>
+
+  <section id="microscope">
+    <div class="wrap">
+      <h2>A microscope for 64 tangled numbers</h2>
+      <p>After block 4, the last token holds everything the model knows so far in 64 numbers. No single number means much alone. A separate tool, a sparse autoencoder (SAE), tries to describe them using a few patterns from a dictionary of 128. It is attached from outside. The language model never sees it.</p>
+      <p id="saeStatus" class="status"></p>
+      <div id="dictionary" class="dictionary" role="group" aria-label="128 learned features"></div>
+      <h3>Rebuild the state from its features</h3>
+      <p>Switch features on and off. Move across the strips and read down a column: several features push the same number at once. That sharing is why the raw numbers are hard to read.</p>
+      <div id="rebuild"></div>
+    </div>
+  </section>
+
+  <section id="meaning">
+    <div class="wrap">
+      <h2>So what does a feature mean?</h2>
+      <p>Test it. Every word below is placed in the same sentence and run through the model. Darker means the feature responds more strongly at “was”. Work through the three experiments, or choose your own.</p>
+      <div class="controls" id="experiments" role="group" aria-label="Experiments"></div>
+      <div class="controls">
+        <label>Feature <select id="meaningFeature"></select></label>
+        <label>Opening <select id="opening"></select></label>
+        <form id="addWord"><label>Your word <input id="word" size="12" autocomplete="off" maxlength="24"></label><button>Test it</button></form>
+      </div>
+      <div id="nouns"></div>
+      <p id="verdict" class="finding" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="surgery">
+    <div class="wrap">
+      <h2>Now change its mind</h2>
+      <p>Turn one feature down, or force it on where it was silent. We add or subtract only that feature’s pattern at the last token, right after block 4. The other four blocks then run for real.</p>
+      <div class="controls" id="surgeryFeatures" role="group" aria-label="Feature to edit"></div>
+      <div class="dial">
+        <label for="strength" id="strengthLabel"></label>
+        <div class="dialTrack"><input type="range" id="strength" min="0" max="8" step="0.05"><span id="natural"></span></div>
+        <button id="undo">Undo edit</button>
+      </div>
+      <div class="legend"><span><i class="before"></i>Original</span><span><i class="after"></i>After edit</span></div>
+      <div id="edited"></div>
+      <p id="editNote" class="finding" aria-live="polite"></p>
+      <div class="controls"><button id="continueBoth" class="go">Continue both stories</button><span class="hint">Same dice rolls for both, temperature 0.7. Any difference comes from the edit.</span></div>
+      <div id="both" class="both"></div>
+    </div>
+  </section>
+
+  <section id="train">
+    <div class="wrap">
+      <h2>Build your own microscope</h2>
+      <p>The SAE is small enough to train right here. It reads 480 sentences such as “The cat was”, then practises rebuilding the model’s 64 numbers. It never sees the words animal, food, vehicle or clothes. Choose how many features it may use at once, train it, and compare runs.</p>
+      <div class="controls">
+        <label class="slider">Features allowed at once <output id="kOut">6</output><input type="range" id="k" min="1" max="16" value="6"></label>
+        <button id="trainGo" class="go">Train for 1,000 steps</button>
+        <span id="trainStatus" class="hint" role="status"></span>
+      </div>
+      <div id="curve"></div>
+      <div class="scroll" id="runs"></div>
+    </div>
+  </section>
+
+  <section id="limits">
+    <div class="wrap">
+      <h2>What you can and cannot conclude</h2>
+      <p>Editing a feature and seeing the prediction move shows that this direction matters for this sentence. It does not show that the feature means one tidy concept. The labels here come from 64 nouns and a handful of openings, and you have seen how quickly a label breaks.</p>
+      <p>The SAE learned only from sentences ending in “was”. It rebuilds those well, and does clearly worse on nouns and openings it never saw. On other sentences, treat its features as a rough guess. Overlapping patterns show how the SAE describes a state. They do not prove the model itself stores information that way.</p>
+      <h3>How this page works</h3>
+      <p>The model has 8 blocks, 16 heads and 64 numbers per token. Its weights are rounded to 16 bits and downloaded once, then everything runs in plain JavaScript on your device. Your text is never sent anywhere. Results were checked against the original PyTorch model.</p>
+      <p class="links"><a href="https://huggingface.co/roneneldan/TinyStories-1M">TinyStories-1M model</a><a href="https://arxiv.org/abs/2305.07759">TinyStories paper</a><a href="https://arxiv.org/abs/2309.08600">Sparse autoencoders</a><a href="https://arxiv.org/abs/2406.04093">TopK training</a><a href="https://poloclub.github.io/transformer-explainer/">Inspired by Transformer Explainer</a></p>
+    </div>
+  </section>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
