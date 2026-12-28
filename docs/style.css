@@ -167,6 +167,20 @@ section:nth-of-type(even){background:var(--tint)}
 .marks{display:flex;gap:5px}.marks i{width:13px;height:13px;border-radius:50%;border:2px solid #b9b8d6}
 .marks .hit{background:#00755f;border-color:#00755f}.marks .miss{border-color:#a35600;background:linear-gradient(45deg,transparent 42%,#a35600 42% 58%,transparent 58%)}
 
+/* prove this label wrong */
+.rule{margin-top:10px}.trial{margin-top:24px}.trial h4{margin:22px 0 8px;font-size:16px}
+.claim{line-height:1.15;font-size:28px;font-weight:800;letter-spacing:-.015em;margin:2px 0 4px}.claim+p+p{margin-top:10px}
+.trialCols{display:grid;grid-template:"shown pick" auto "tried pick" 1fr / minmax(0,1fr) minmax(0,1fr);gap:0 56px;align-items:start}.shown{grid-area:shown}.pickTest{grid-area:pick}.tried{grid-area:tried}
+.trialCols .controls{margin:14px 0}.trialCols p+p{margin-top:8px}.trialCols h4:first-child{margin-top:18px}
+.proof{display:grid;grid-template-columns:minmax(0,1fr) 70px 42px 116px;gap:10px;align-items:center;min-height:32px;font-size:15.5px;font-variant-numeric:tabular-nums}
+.proof>i{height:10px;background:#e2e2f1;border-radius:3px;overflow:hidden}.proof u{display:block;height:100%;background:#e0a100}
+.proof b{font-size:14.5px;color:var(--soft)}.proof .breaks{color:#a35600}
+.proof.empty::before{content:"";grid-column:1/-1;border-bottom:1.5px dashed #b9b8d6}
+.how{display:grid;grid-template-columns:170px minmax(0,1fr) 44px;gap:10px;align-items:center;font-size:15px;font-variant-numeric:tabular-nums;margin:2px 0}
+.how i{height:10px;min-width:1px;border-radius:0 3px 3px 0;background:#e0a100}.how span:last-child{text-align:right}
+
+.known{cursor:default}.known.fires,.known.fires:hover:not(:disabled){background:#ffd566}.known:not(.fires){background:#e2e2f1;color:var(--soft)}.known.breaks,.known.breaks:hover:not(:disabled){border-color:#a35600;box-shadow:0 0 0 1.5px #a35600}
+
 /* switches for every part */
 .breakLayout:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:44px;align-items:start}
 #parts{display:grid;grid-template-columns:62px repeat(16,minmax(30px,1fr)) 46px 72px;gap:4px;min-width:720px;padding:4px;font-size:14px;align-items:center;text-align:center}
@@ -276,7 +290,7 @@ section:nth-of-type(even){background:var(--tint)}
 .side th:first-child,#softmaxTable th:first-child,#softmaxTable td:last-child{text-align:left}
 .side .total>*{border-top:1.5px solid var(--line);font-weight:700}.side .pick>*{background:var(--amber-soft)}
 .side p{margin-top:8px}
-#labelTable{min-width:700px;max-width:860px;margin-top:16px}#labelTable tr:first-child th+th{text-align:center}#labelTable tr:nth-child(2) th{text-align:right;font-weight:600;border-bottom:1.5px solid var(--line)}#labelTable .failed{color:#a35600;font-weight:700}
+#labelNote{min-height:88px}#labelTable{min-height:210px;min-width:700px;max-width:860px;margin-top:16px}#labelTable tr:first-child th+th{text-align:center}#labelTable tr:nth-child(2) th{text-align:right;font-weight:600;border-bottom:1.5px solid var(--line)}#labelTable .failed{color:#a35600;font-weight:700}
 .later{margin-top:44px;font-size:22px}
 #control{max-width:760px;margin-top:22px;min-height:150px}#control p+p{margin-top:6px}
 .pushes{position:relative;height:44px;border-bottom:1.5px solid #b9b8d6;margin-bottom:12px}
@@ -298,6 +312,7 @@ details p,details ol{margin:8px 0 0}details ol{padding-left:22px}details li{marg
   #machine:not([hidden]){grid-template-columns:minmax(0,1fr)}
   .game{padding:16px}.invite{flex-direction:column;align-items:flex-start}.round{grid-template-columns:minmax(0,1fr)}.score{order:-1;justify-content:start}
   .tale{font-size:21px;min-height:5.8em}.option{grid-template-columns:78px 106px minmax(0,1fr) 50px;gap:6px;padding:8px 10px}.verdict{min-height:128px}
+  .trialCols{grid-template:"shown" "pick" "tried" / minmax(0,1fr)}#labelNote{min-height:170px}#labelTable{min-height:257px}.proof{grid-template-columns:minmax(0,1fr) 40px 38px 62px;gap:7px;font-size:15px}.proof b{font-size:13px;line-height:1.15}.how{grid-template-columns:150px minmax(0,1fr) 42px}
   .both,.breakLayout:not([hidden]){grid-template-columns:minmax(0,1fr)}.breakLayout:not([hidden]){gap:26px}
   .dictionary{grid-template-columns:repeat(16,1fr)}.dictionary button{font-size:12px}
   .line{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin:9px 0}.line canvas{grid-column:1/-1;grid-row:2}
@@ -308,4 +323,5 @@ details p,details ol{margin:8px 0 0}details ol{padding-left:22px}details li{marg
   .guide{grid-template-columns:minmax(0,1fr);gap:20px}.guide h3{font-size:23px}
   #output{overflow:visible}#output>div{width:auto}#machine #guide{order:0}#output{order:1}
 }
+@media(max-width:480px){#labelNote{min-height:274px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}

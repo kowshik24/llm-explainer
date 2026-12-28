@@ -2,6 +2,7 @@ import { build, softmax, topIndices, Trainer, explained, auc } from './engine.js
 import { $, esc, pct, num, peak, frame, S, tok, model, original, manifest, setModel, last, stateAt, tokenHTML, tokenText, signed, violet, cells, mix, paint, showTip, hideTip, draw, onClick } from './shared.js';
 import { renderFlow, renderStage, renderGuesses, openStage, stepCount, findHardest, renderScope, wireLayers } from './layers.js';
 import { STORIES } from './stories.js';
+import { wireTrial } from './trial.js';
 
 const EXAMPLES = ['Mia saw that the fox was', 'Mia saw that the pie was', 'Mia saw that the boy was', 'Suddenly the fox was', 'Once upon a time, there was a little'];
 const OTHERS = ['boy', 'girl', 'man', 'king', 'dragon', 'robot', 'toy', 'tree'];
@@ -737,6 +738,7 @@ function wire() {
     $('machine').scrollIntoView();
   });
   onClick('game', playGame);
+  wireTrial({ stateOf: wasState, shuffle });
   onClick('swaps', d => { S.swap = null; setText(SWAPS[d.swap][0], true); });
   onClick('swapTokens', d => { chooseSwap(+d.at); $('swapWord').focus(); });
   $('swapForm').onsubmit = e => { e.preventDefault(); const word = $('swapWord').value.trim(); if (word) chooseSwap(S.swap.at, word); };

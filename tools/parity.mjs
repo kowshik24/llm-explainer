@@ -4,6 +4,7 @@
 //      node tools/parity.mjs training  JavaScript SAE training only
 import { readFileSync } from 'node:fs';
 import { STORIES } from '../docs/js/stories.js';
+import { WORDS, LABELS, holds, rates, share } from '../docs/js/labels.js';
 import { build, softmax, Trainer, explained, auc } from '../docs/js/engine.js';
 
 const read = p => readFileSync(new URL(p, import.meta.url));
@@ -59,6 +60,19 @@ if (only !== 'training') {
   check('5 misses repeat a word of the story, as the page says', Math.abs(missed.filter(s => s[0].match(/\w+/g).includes(picked(s))).length - 5), 0);
   check('ties count half', Math.abs(auc([1, 1], [true, false]) - .5), 0);
   check('the model gets 10 of 20 right, as the page says', Math.abs(rounds.filter(r => r[0] === Math.max(...r)).length - 10) + Math.abs(rounds.length - 20), 0);
+}
+
+if (only !== 'training') {
+  console.log('Prove this label wrong');
+  const all = [...manifest.trainOpenings, ...manifest.testOpenings].flatMap(opening => Object.entries(WORDS).flatMap(([group, words]) => words.map(word =>
+    ({ opening, group, word, z: sae.encode(model.forward(tok.encode(`${opening} ${word} was`), { stopAfter: sae.layer }).states[sae.layer].subarray(-model.d)) }))));
+  const rowsOf = f => all.map(r => ({ ...r, strength: r.z[f] })), word = (f, w) => share(rowsOf(f), r => r.word === w);
+  check('624 sentences, as the page says', Math.abs(all.length - 624), 0);
+  for (const { feature, name, fits } of LABELS) check(`${name} ${[88, 0, 75].includes(feature) ? 'holds' : 'is wrong'}`, holds(rates(rowsOf(feature), fits)) === [88, 0, 75].includes(feature) ? 0 : 1, 0);
+  check('#27 fires for people more often than for animals', share(rowsOf(27), r => r.group === 'People') > share(rowsOf(27), r => r.group === 'Animals') ? 0 : 1, 0);
+  check('#41 follows orange and toy, not apple, banana or pear', word(41, 'orange') > .7 && word(41, 'toy') > .7 && ['apple', 'banana', 'pear'].every(w => word(41, w) === 0) ? 0 : 1, 0);
+  check('#67 fires for bus and house as often as for uniform, coat and hat', Math.min(word(67, 'bus'), word(67, 'house')) >= (word(67, 'uniform') + word(67, 'coat') + word(67, 'hat')) / 3 ? 0 : 1, 0);
+  check('#88 is silent for all other food', rowsOf(88).filter(r => r.word !== 'sandwich' && r.strength > 0).length, 0);
 }
 
 if (only !== 'model') {
