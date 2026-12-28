@@ -45,6 +45,6 @@ The SAE is retrained during export, so feature numbers and strengths can differ 
 
 The code is under the [MIT licence](LICENSE). It does not cover third-party files in this repository:
 
-- **Model weights** in `docs/data/weights.bin` come from [TinyStories-1M](https://huggingface.co/roneneldan/TinyStories-1M), whose page states no licence.
+- **Model weights** in `docs/data/weights.bin` are converted from [TinyStories-1M](https://huggingface.co/roneneldan/TinyStories-1M) by Ronen Eldan and Yuanzhi Li. The author confirmed the MIT licence in [discussion #15](https://huggingface.co/roneneldan/TinyStories-1M/discussions/15).
 - **Tokenizer merges** in `docs/data/merges.txt` come from the model's GPT-2 tokenizer.
 - **Fonts** in `docs/fonts/` are Atkinson Hyperlegible Next and Mono, under the SIL Open Font License 1.1. Its text is next to the font files.
