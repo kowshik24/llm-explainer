@@ -1,6 +1,6 @@
 # Inside TinyStories
 
-An interactive explainer that runs a real language model, [TinyStories-1M](https://huggingface.co/roneneldan/TinyStories-1M), in the browser. Type a sentence, open every layer in place and step through what it computes (embedding, eight blocks, next word), switch off any attention head or thinking step to see what matters, inspect sparse autoencoder features, then change one feature and watch the prediction change. **Copy link** makes a URL that reopens the same sentence, layer, step and switches. Inspired by [Transformer Explainer](https://poloclub.github.io/transformer-explainer/).
+An interactive explainer that runs a real language model, [TinyStories-1M](https://huggingface.co/roneneldan/TinyStories-1M), in the browser. Type a sentence, open every layer in place and step through what it computes (embedding, eight blocks, next word), switch off any attention head or thinking step to see what matters, swap one word and trace where the difference goes, inspect sparse autoencoder features, then change one feature and watch the prediction change. **Copy link** makes a URL that reopens the same sentence, layer, step, switches and swap. Inspired by [Transformer Explainer](https://poloclub.github.io/transformer-explainer/).
 
 The site is plain HTML, CSS and JavaScript in `docs/`. There is no build step and no server code.
 
@@ -22,7 +22,7 @@ Push the repository, then choose **Settings → Pages → Deploy from a branch �
 |---|---|
 | `docs/js/engine.js` | Tokenizer, model, sparse autoencoder and its training loop |
 | `docs/js/layers.js` | The diagram, its expandable layers and their explanations |
-| `docs/js/app.js` | Prompt, share links, switches, feature experiments, editing and training sections |
+| `docs/js/app.js` | Prompt, share links, switches, word swaps, feature experiments, editing and training sections |
 | `docs/js/shared.js` | Page state and drawing helpers |
 | `docs/data/` | Model weights (scaled int16, 7.3 MB), tokenizer merges, SAE prompts |
 | `tools/export.py` | Regenerates `docs/data/` by running cells from `TinyStories_Visual_Lab.ipynb` |

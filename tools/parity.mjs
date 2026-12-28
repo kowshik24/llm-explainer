@@ -35,6 +35,17 @@ if (only !== 'training') for (const r of JSON.parse(read('./fixtures.json'))) {
   check('probabilities after removal', gap(r.top.map(t => softmax(model.logits(cut))[t]), r.edited), .0005);
 }
 
+if (only !== 'training') {
+  console.log('Copying a state between sentences');
+  const [a, b] = ['Lily had a cat. She loved to pet the', 'Lily had a dog. She loved to pet the'].map(t => tok.encode(t)), [ra, rb] = [a, b].map(ids => model.forward(ids));
+  const at = a.findIndex((id, t) => id !== b[t]), end = a.length - 1, raw = (r, l, t) => (l ? r.blocks[l - 1].after : r.states[0]).subarray(t * model.d, (t + 1) * model.d);
+  const copy = (l, t) => softmax(model.logits(model.forward(b, { edit: { layer: l, position: t, delta: raw(ra, l, t).map((v, i) => v - raw(rb, l, t)[i]) } }))), target = softmax(model.logits(ra));
+  check('earlier tokens match the original', Math.max(...rb.blocks.map((x, l) => gap(x.after.subarray(0, at * model.d), ra.blocks[l].after.subarray(0, at * model.d)))), 0);
+  check('copying the swapped word at the start undoes the swap', gap(copy(0, at), target), 1e-5);
+  check('copying the last token after the last block gives the original', gap(copy(model.layers, end), target), 1e-5);
+  check('copying another token after the last block does nothing', gap(copy(model.layers, at), softmax(model.logits(rb))), 0);
+}
+
 if (only !== 'model') {
   console.log('Training in JavaScript');
   const collect = (openings, from, to) => {

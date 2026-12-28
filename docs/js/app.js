@@ -1,5 +1,5 @@
 import { build, softmax, topIndices, Trainer, explained, auc } from './engine.js';
-import { $, esc, pct, num, peak, frame, S, tok, model, original, manifest, setModel, last, stateAt, tokenHTML, tokenText, signed, violet, mix, paint, showTip, hideTip, draw, onClick } from './shared.js';
+import { $, esc, pct, num, peak, frame, S, tok, model, original, manifest, setModel, last, stateAt, tokenHTML, tokenText, signed, violet, cells, mix, paint, showTip, hideTip, draw, onClick } from './shared.js';
 import { renderFlow, renderStage, renderGuesses, openStage, stepCount, findHardest, renderScope, wireLayers } from './layers.js';
 
 const EXAMPLES = ['Mia saw that the fox was', 'Mia saw that the pie was', 'Mia saw that the boy was', 'Suddenly the fox was', 'Once upon a time, there was a little'];
@@ -22,6 +22,7 @@ function update(wave = false) {
   S.logits = model.logits(S.run);
   S.z = S.sae.encode(stateAt(S.run, S.sae.layer, last()));
   S.focus = S.pair = S.guesses = S.effects = null;
+  if (S.swap) S.swap = { at: S.swap.at, from: S.swap.from, word: S.swap.word };
   S.off.clear();
   for (const b of $('examples').children) b.setAttribute('aria-pressed', b.dataset.text === text);
   // A long text does not fit the input box, so also show it in full.
@@ -36,6 +37,7 @@ function renderDetails() {
   renderGuesses();
   renderStage();
   renderBroken();
+  renderSwap(true);
   renderDictionary();
   renderScope();
   renderRebuild();
@@ -177,11 +179,11 @@ function renderMeaning() {
 
 // ---------- comparing two predictions ----------
 
-function compare(box, before, after) {
-  const change = before.map((p, i) => Math.abs(after[i] - p)), same = after === before || peak(change) < 5e-5;
+function compare(box, before, ...others) {
+  const all = [before, ...others], change = before.map((p, i) => Math.max(...others.map(q => Math.abs(q[i] - p)))), same = peak(change) < 5e-5;
   const rows = topIndices(same ? before : change, 7).sort((a, b) => before[b] - before[a]);
-  const max = Math.max(...rows.map(i => Math.max(before[i], after[i])));
-  $(box).innerHTML = rows.map(i => `<div class="pair">${tokenHTML(i)}<span class="pairBar"><i style="width:${100 * before[i] / max}%"></i><i style="width:${100 * after[i] / max}%"></i></span><span>${pct(before[i])} → <b>${pct(after[i])}</b></span></div>`).join('');
+  const max = Math.max(...rows.flatMap(i => all.map(p => p[i]))), value = (p, i) => pct(p[i], all.length > 2 ? 0 : 1);
+  $(box).innerHTML = rows.map(i => `<div class="pair">${tokenHTML(i)}<span class="pairBar">${all.map(p => `<i style="width:${100 * p[i] / max}%"></i>`).join('')}</span><span>${all.slice(0, -1).map(p => value(p, i) + ' → ').join('')}<b>${value(all.at(-1), i)}</b></span></div>`).join('');
   return { same, biggest: topIndices(change, 1)[0] };
 }
 
@@ -285,6 +287,146 @@ function flip(keys) {
   renderBroken();
 }
 
+// ---------- swapping one word ----------
+
+// Sentence, word in it, replacement. The first five get a button, the rest are starting points for the examples above.
+const SWAPS = [
+  ['Lily had a cat. She loved to pet the', 'cat', 'dog'],
+  ['Tom had a red ball. Tom liked to play with his red', 'ball', 'car'],
+  ['The fish lived in the', 'fish', 'bird'],
+  ['Lily was happy because she had a new', 'happy', 'sad'],
+  ['Mia saw that the fox was', 'fox', 'pie'],
+  ['Mia saw that the pie was', 'pie', 'fox'],
+  ['Mia saw that the boy was', 'boy', 'fox'],
+  ['Suddenly the fox was', 'fox', 'boy'],
+  ['Once upon a time, there was a little', 'little', 'big'],
+];
+const layerName = l => l ? `after block ${l}` : 'at the start';
+const favourite = p => topIndices(p, 1)[0];
+// A token's 64 numbers right after a block, before the final rescale.
+const rawState = (run, l, t) => l ? run.blocks[l - 1].after.subarray(t * model.d, (t + 1) * model.d) : stateAt(run, 0, t);
+
+function chooseSwap(at, word = '') {
+  S.swap = { at, from: S.ids[at], word };
+  renderSwap(true);
+}
+
+// Runs the swapped sentence. Both sentences need the same number of tokens, so their squares line up.
+function prepareSwap() {
+  if (S.swap && S.ids[S.swap.at] !== S.swap.from) S.swap = null;
+  if (!S.swap) {
+    const known = SWAPS.find(s => s[0] === $('text').value);
+    if (!known) return;
+    const at = S.ids.findIndex(id => tok.decode([id]).trim() === known[1]);
+    S.swap = { at, from: S.ids[at], word: known[2] };
+  }
+  const swap = S.swap;
+  if (swap.ids || swap.error || !swap.word) return;
+  const pieces = tok.encode((tok.decode([swap.from])[0] === ' ' ? ' ' : '') + swap.word), ids = S.ids.with(swap.at, pieces[0]);
+  if (pieces[0] === swap.from) swap.error = 'That is the same word. Choose a different one.';
+  else if (pieces.length > 1) swap.error = `The model splits “${esc(swap.word)}” into ${pieces.length} pieces. Choose a word that is one piece, so both sentences line up.`;
+  else if (String(tok.encode(tok.decode(ids))) !== String(ids)) swap.error = 'That token is only part of a word. Choose a whole word to swap.';
+  else {
+    const run = model.forward(ids);
+    Object.assign(swap, { ids, run, original: softmax(S.logits), swapped: softmax(model.logits(run)), cell: null, back: new Map() });
+    swap.gap = moved(swap.original, swap.swapped);
+  }
+}
+
+// Puts the original sentence's square into the swapped sentence and finishes the run.
+function copySquare({ run, ids }, l, t) {
+  const theirs = rawState(run, l, t), delta = rawState(S.run, l, t).map((v, i) => v - theirs[i]);
+  return softmax(model.logits(model.forward(ids, { edit: { layer: l, position: t, delta } })));
+}
+// 1 means the original prediction is back, 0 means no nearer than before the copy.
+const wayBack = (swap, p) => 1 - moved(p, swap.original) / swap.gap;
+
+// The swapped word and everything after it. Long sentences keep the swapped word and the end.
+function swapRows({ at }) {
+  const rows = S.ids.map((_, t) => t).slice(at);
+  return rows.length > 11 ? [at, ...rows.slice(-9)] : rows;
+}
+const backText = v => Math.round(100 * v) + '';
+
+function renderSwap(wave = false) {
+  prepareSwap();
+  const swap = S.swap, ready = !!swap?.ids;
+  draw('swaps', SWAPS.slice(0, 5).map(([text, from, to], i) => `<button data-key="${i}" data-swap="${i}" aria-pressed="${text === $('text').value && swap?.word === to && tokenText(swap.from) === from}">${from} → ${to}</button>`).join(''));
+  draw('swapTokens', S.ids.map((id, t) => `<button data-key="${t}" data-at="${t}" aria-pressed="${t === swap?.at}" ${id === tok.eos ? 'disabled' : ''}>${tokenHTML(id)}</button>`).slice(-30).join(''));
+  $('swapLabel').innerHTML = swap ? `Swap ${tokenHTML(swap.from)} for` : 'Select a word above, then swap it for';
+  if (document.activeElement !== $('swapWord')) $('swapWord').value = swap?.word ?? '';
+  $('swapWord').disabled = $('swapGo').disabled = !swap;
+  $('swapError').textContent = '';
+  if (swap?.error) $('swapError').innerHTML = swap.error;
+  $('swapResult').hidden = !ready;
+  if (!ready) return;
+
+  const rows = swapRows(swap), columns = Array.from({ length: model.layers + 1 }, (_, l) => l), hidden = S.ids.length - swap.at - rows.length;
+  let html = `<span></span>${columns.map(l => `<span>${l || 'Start'}</span>`).join('')}`;
+  if (swap.at) html += `<span class="who">${swap.at} earlier</span><span class="note">No difference here. A token never sees the words after it.</span>`;
+  for (const t of rows) {
+    html += `<span class="who">${t === swap.at ? tokenHTML(swap.ids[t]) : tokenHTML(S.ids[t])}</span>` + columns.map(l => {
+      const mine = rawState(S.run, l, t), theirs = rawState(swap.run, l, t), size = Math.hypot(...theirs), gap = mine.map((v, i) => v - theirs[i]);
+      const back = swap.back.get(l + '.' + t), rms = size / 8, name = `${esc(tokenText(swap.ids[t]))} ${layerName(l)}`;
+      return `<button data-key="${l}.${t}" data-cell="${l}.${t}" style="--c:${l}" aria-pressed="${swap.cell === l + '.' + t}" aria-label="Copy ${name}" data-tip="${name}: differs by ${pct(Math.hypot(...gap) / size, 0)} of its size${back === undefined ? '' : `. Copying it brings the prediction ${backText(back)}% of the way back`}">${cells(gap, 8, v => mix([214, 92, 0], Math.min(1, (Math.abs(v) / rms) ** .6)))}<span>${back === undefined ? '' : backText(back)}</span></button>`;
+    }).join('');
+    if (t === swap.at && hidden) html += `<span class="who">${hidden} between</span><span class="note">Not shown</span>`;
+  }
+  draw('swapGrid', html).classList.toggle('wave', wave);
+  renderSwapResult();
+  renderHandOff();
+}
+
+function renderSwapResult() {
+  const swap = S.swap, { original, swapped, cell, gap } = swap;
+  const [a, b] = [original, swapped].map(favourite);
+  $('swapLegend').innerHTML = ['Original', 'Swapped', ...cell ? ['After the copy'] : []].map((n, i) => `<span><i class="s${i}"></i>${n}</span>`).join('');
+  if (!cell) {
+    compare('swapBars', original, swapped);
+    $('swapNote').innerHTML = `The swap moves <b>${pct(gap, 0)}</b> of the chance. ${a === b ? `The favourite is still ${tokenHTML(a)}.` : `The favourite goes from ${tokenHTML(a)} to ${tokenHTML(b)}.`} Now select a square to copy it over from the original sentence.`;
+    return;
+  }
+  const [l, t] = cell.split('.').map(Number), copied = copySquare(swap, l, t), back = wayBack(swap, copied), c = favourite(copied);
+  compare('swapBars', original, swapped, copied);
+  $('swapNote').innerHTML = `Only the square of ${tokenHTML(swap.ids[t])} ${layerName(l)} was copied. `
+    + (back < -.005 ? `The prediction is now <b>${backText(-back)}%</b> further from the original.` : `The prediction is <b>${backText(back)}%</b> of the way back to the original.`)
+    + (a !== b && c === a ? ` The favourite is ${tokenHTML(a)} again.` : '');
+}
+
+// Copies every square in turn, then says where the difference that matters sits after each block.
+async function trySquares() {
+  const swap = S.swap, keys = Array.from({ length: model.layers + 1 }, (_, l) => swapRows(swap).map(t => l + '.' + t)).flat();
+  swap.back.clear();
+  $('trySquares').disabled = true;
+  for (const [i, key] of keys.entries()) {
+    const back = wayBack(swap, copySquare(swap, ...key.split('.').map(Number)));
+    swap.back.set(key, back);
+    const button = $('swapGrid').querySelector(`[data-cell="${key}"]`);
+    button.lastChild.textContent = backText(back);
+    button.classList.toggle('carries', back >= .5);
+    $('handOff').textContent = `Copying square ${i + 1} of ${keys.length}`;
+    await frame();
+    if (S.swap !== swap) break;   // a different swap needs a new scan
+  }
+  $('trySquares').disabled = false;
+  if (S.swap?.ids) renderSwap();
+}
+
+function renderHandOff() {
+  const swap = S.swap, rows = swapRows(swap), box = $('handOff');
+  if (swap.back.size !== rows.length * (model.layers + 1)) { if (!swap.back.size) box.innerHTML = ''; return; }
+  for (const b of $('swapGrid').querySelectorAll('[data-cell]')) b.classList.toggle('carries', swap.back.get(b.dataset.cell) >= .5);
+  const runs = [];   // neighbouring blocks where the same token carries the answer
+  for (let l = 0; l <= model.layers; l++) {
+    const best = rows.reduce((a, t) => swap.back.get(l + '.' + t) > swap.back.get(l + '.' + a) ? t : a), v = swap.back.get(l + '.' + best), who = v >= .5 ? best : -1;
+    if (runs.at(-1)?.who === who) Object.assign(runs.at(-1), { to: l, low: Math.min(runs.at(-1).low, v), high: Math.max(runs.at(-1).high, v) });
+    else runs.push({ who, from: l, to: l, low: v, high: v });
+  }
+  const span = r => r.from === r.to ? (r.from ? `After block ${r.from}` : 'At the start') : `${r.from ? `After blocks ${r.from}` : 'From the start'} to ${r.from ? '' : 'block '}${r.to}`;
+  const share = r => backText(r.low) === backText(r.high) ? backText(r.low) + '%' : `${backText(r.low)} to ${backText(r.high)}%`;
+  box.innerHTML = `<h3>Where the answer is carried</h3><ul>${runs.map(r => `<li>${span(r)}: ${r.who < 0 ? `no single square brings back half. The best manages ${share(r)}.` : `${tokenHTML(swap.ids[r.who])}. Copying its square brings back ${share(r)}.`}</li>`).join('')}</ul>`;
+}
+
 // ---------- links that reopen the page as it is now ----------
 
 function makeLink() {
@@ -292,6 +434,7 @@ function makeLink() {
   if (S.stage !== null) { q.set('layer', S.stage); q.set('step', S.step); q.set('head', S.head); }
   if (S.focus !== null) q.set('token', S.focus);
   if (S.broken.size) q.set('off', [...S.broken].join(' '));
+  if (S.swap?.ids) { q.set('swap', S.swap.at); q.set('for', S.swap.word); }
   return '#' + q;
 }
 
@@ -305,6 +448,7 @@ function openLink() {
   setText(q.get('text'), true);
   findHardest(4);
   S.pair = null;
+  if (q.has('swap') && S.ids[0] !== tok.eos) chooseSwap(whole('swap', last()), (q.get('for') ?? '').trim().slice(0, 24));
   if (q.has('head')) S.head = whole('head', model.heads - 1);
   if (q.has('token')) { S.focus = whole('token', last()); renderFlow(); renderGuesses(); }
   if (q.has('layer')) { const layer = whole('layer', model.layers + 1); openStage(layer, whole('step', stepCount(layer) - 1)); }
@@ -461,6 +605,11 @@ function wire() {
     openStage(l + 1, 1);
     $('machine').scrollIntoView();
   });
+  onClick('swaps', d => { S.swap = null; setText(SWAPS[d.swap][0], true); });
+  onClick('swapTokens', d => { chooseSwap(+d.at); $('swapWord').focus(); });
+  $('swapForm').onsubmit = e => { e.preventDefault(); const word = $('swapWord').value.trim(); if (word) chooseSwap(S.swap.at, word); };
+  onClick('swapGrid', ({ cell }) => { S.swap.cell = S.swap.cell === cell ? null : cell; renderSwap(); });
+  $('trySquares').onclick = trySquares;
   $('continueBroken').onclick = () => continueStories($('continueBroken'), $('brokenBoth'), 'With parts off', { broken: new Set(S.broken) });
   $('share').onclick = copyLink;
   addEventListener('hashchange', openLink);

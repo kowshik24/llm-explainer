@@ -80,6 +80,35 @@
     </div>
   </section>
 
+  <section id="swap">
+    <div class="wrap">
+      <h2>Swap one word and follow the difference</h2>
+      <p>Two sentences that differ by one word start out different in one place only. Watch the difference spread. Then copy a single square from the original sentence into the swapped one, and see how much of the original answer comes back.</p>
+      <div class="controls" id="swaps" role="group" aria-label="Ready-made swaps"></div>
+      <div class="swapTokens" id="swapTokens" role="group" aria-label="Word to swap"></div>
+      <form class="controls" id="swapForm"><label><span id="swapLabel"></span><input id="swapWord" size="12" autocomplete="off" maxlength="24"></label><button id="swapGo">Swap it</button><span id="swapError" role="alert"></span></form>
+      <div class="breakLayout" id="swapResult" hidden>
+        <div>
+          <div class="scroll" tabindex="0" role="region" aria-label="Difference between the two sentences, per token and block"><div id="swapGrid"></div></div>
+          <p class="caption">Rows are tokens, columns are the state after each block. Every square shows 64 differences. The darker, the further apart the two sentences are.</p>
+          <div class="controls"><button id="trySquares" class="go">Try every square</button><span class="hint">Copies one square at a time. Numbers show how far the prediction comes back, in percent.</span></div>
+          <div id="handOff" role="status"></div>
+        </div>
+        <div>
+          <div class="legend" id="swapLegend"></div>
+          <div id="swapBars"></div>
+          <p id="swapNote" class="finding" aria-live="polite"></p>
+        </div>
+      </div>
+      <details><summary>How does copying a square work?</summary>
+        <ol><li>Both sentences run through the model, and every state is kept.</li><li>The swapped sentence runs again. At the square you chose, its 64 numbers are replaced with those from the original sentence.</li><li>The remaining blocks run for real and produce a new prediction.</li><li>We measure how close that prediction is to the original one: 100% is identical, 0% is no closer than without the copy. Below zero means further away.</li></ol>
+        <p>If one square brings the answer back, the information that decides the answer passes through that square. Researchers call this activation patching.</p>
+        <p>Two results are true by design. Copying the swapped word at the start always gives 100%, because it undoes the swap. After block 8 only the last token counts, because the prediction is read from it alone.</p>
+        <p>The numbers in one column need not add up to 100. Later blocks combine squares, so two half-useful squares can be worth more, or less, together.</p>
+      </details>
+    </div>
+  </section>
+
   <section id="microscope">
     <div class="wrap">
       <h2>A microscope for 64 tangled numbers</h2>

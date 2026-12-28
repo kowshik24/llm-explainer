@@ -96,7 +96,7 @@ export class Model {
     Object.assign(this, { layers: manifest.layers, heads: manifest.heads, d: manifest.width, maxTokens: manifest.maxTokens, w: tensors });
   }
 
-  // edit = { layer, position, delta } adds delta to one token's state right after that block.
+  // edit = { layer, position, delta } adds delta to one token's state right after that block. Layer 0 is the embedding.
   // broken lists switched-off parts, which then add nothing: '3.12' is head 12 of block 3, '3.think' its neurons (blocks and heads count from 0).
   // stopAfter skips later blocks when only an early state is needed.
   forward(ids, { edit, broken, stopAfter = this.layers } = {}) {
@@ -104,10 +104,12 @@ export class Model {
     const h = new Float32Array(T * d);
     for (let t = 0; t < T; t++)
       for (let i = 0; i < d; i++) h[t * d + i] = w['wte.weight'][ids[t] * d + i] + w['wpe.weight'][t * d + i];
+    const change = l => { if (edit?.layer === l) for (let i = 0; i < d; i++) h[edit.position * d + i] += edit.delta[i]; };
+    change(0);
     const states = [h.slice()], blocks = [];
     for (let l = 0; l < stopAfter; l++) {
       blocks.push(this.block(h, T, l, broken));
-      if (edit?.layer === l + 1) for (let i = 0; i < d; i++) h[edit.position * d + i] += edit.delta[i];
+      change(l + 1);
       states.push(l === this.layers - 1 ? this.norm(h, 'ln_f') : h.slice());
     }
     return { ids, states, blocks };
