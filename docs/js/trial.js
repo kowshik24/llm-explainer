@@ -1,6 +1,6 @@
 // "Prove this label wrong": visitors test a label on sentences of their choice, then judge it.
-import { $, esc, pct, num, frame, manifest, original, draw, onClick, showTip, hideTip } from './shared.js';
-import { WORDS, LABELS, holds, rates, share } from './labels.js';
+import { $, esc, pct, num, frame, original, draw, onClick, showTip, hideTip } from './shared.js';
+import { OPENINGS, WORDS, LABELS, covered, holds, rates, share } from './labels.js';
 
 const TESTS = 6;
 const trial = { sentences: null, order: [], tests: [], opening: 'The', verdict: null, results: [] };
@@ -8,13 +8,12 @@ let stateOf, shuffle;
 const sentence = r => `${r.opening} ${r.word} was`;
 const fired = r => r.strength > 0;
 const breaks = r => fired(r) !== trial.label.fits(r);
-const openings = () => [...manifest.trainOpenings, ...manifest.testOpenings];
 
 // Every opening with every word. The states are kept, so this runs once.
 async function readSentences() {
   const list = [];
   let end = performance.now() + 10;
-  for (const opening of openings()) for (const [group, words] of Object.entries(WORDS)) for (const word of words) {
+  for (const opening of OPENINGS) for (const [group, words] of Object.entries(WORDS)) for (const word of words) {
     list.push({ opening, group, word, features: original.encode(stateOf(opening, word)) });
     if (performance.now() > end) { await frame(); end = performance.now() + 10; }
   }
@@ -33,13 +32,13 @@ async function start() {
 
 function nextLabel() {
   const label = trial.label = trial.order[trial.results.length];
-  Object.assign(trial, { tests: [], verdict: null, opening: 'The', rows: trial.sentences.map(r => ({ ...r, strength: r.features[label.feature] })) });
+  Object.assign(trial, { tests: [], verdict: null, opening: label.opening ?? 'The', rows: covered(label, trial.sentences).map(r => ({ ...r, strength: r.features[label.feature] })) });
   // The strongest sentences that fit the label, with as many different words as possible.
   const fitting = trial.rows.filter(r => label.fits(r) && fired(r)).sort((a, b) => b.strength - a.strength);
   const firstOfWord = fitting.filter((r, i) => fitting.findIndex(o => o.word === r.word) === i);
   trial.examples = [...new Set([...firstOfWord, ...fitting])].slice(0, 4);
   render();
-  $('trial').querySelector('select').focus({ preventScroll: true });
+  $('trial').querySelector('select, [data-word]').focus({ preventScroll: true });
   bringUp($('trial'));
 }
 
@@ -74,7 +73,8 @@ function chooser() {
     if (!r) return `<button class="noun" data-key="${w}" data-word="${w}" ${full ? 'disabled' : ''}>${w}</button>`;
     return `<button class="noun known ${fired(r) ? 'fires' : ''} ${breaks(r) ? 'breaks' : ''}" data-key="${w}" aria-disabled="true" data-tip="${fired(r) ? 'Fires at ' + num(r.strength, 1) : 'Silent'}. This ${breaks(r) ? 'breaks' : 'fits'} the label.">${w}</button>`;
   };
-  return `<div class="controls"><label>Opening <select data-key="opening" data-opening>${openings().map(o => `<option ${o === trial.opening ? 'selected' : ''}>${o}</option>`).join('')}</select></label><span class="hint">${full ? 'All tests used. Time to decide.' : 'Now select a word. It turns amber if the feature fires.'}</span></div>`
+  const pick = trial.label.opening ? `<span>Opening: <b>${trial.opening}</b></span>` : `<label>Opening <select data-key="opening" data-opening>${OPENINGS.map(o => `<option ${o === trial.opening ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`;
+  return `<div class="controls">${pick}<span class="hint">${full ? 'All tests used. Time to decide.' : 'Now select a word. It turns amber if the feature fires.'}</span></div>`
     + Object.entries(WORDS).map(([group, words]) => `<div class="group"><b>${group}</b><div>${words.map(word).join('')}</div></div>`).join('');
 }
 
@@ -82,13 +82,24 @@ function answer() {
   const { label, rows, tests, results } = trial, rate = rates(rows, label.fits), good = holds(rate), broken = tests.filter(breaks).length;
   const counter = rows.filter(r => !label.fits(r) && fired(r)).sort((a, b) => b.strength - a.strength)[0];
   const yours = good
-    ? broken ? 'You did find an exception, but exceptions this rare are within the rule.' : 'None of your tests broke it, and almost nothing else would.'
+    ? broken ? 'You did find an exception, but exceptions this rare are within the rule.' : `None of your tests broke it, and ${rows.some(breaks) ? 'almost nothing else' : 'no other sentence here'} would.`
     : broken ? `Your tests broke the label ${broken === 1 ? 'once. One break is a warning, and the full count confirms it' : broken + ' times, and the full count confirms it'}.` : `All your tests fit the label. “${esc(sentence(counter))}” would have broken it.`;
   const bar = (name, v) => `<div class="how"><span>${esc(name)}</span><i style="width:${100 * v}%"></i><span>${pct(v, 0)}</span></div>`;
   return `<div aria-live="polite"><h4>${results.at(-1).right ? 'You are right' : 'Not this time'}: the label ${good ? 'holds' : 'is wrong'}</h4>
-    <p>Feature #${label.feature} fires for <b>${pct(rate.inside, 0)}</b> of the sentences the label describes and for <b>${pct(rate.outside, rate.outside < .01 ? 1 : 0)}</b> of the others. ${label.after}</p><p>${yours}</p></div>
-    <h4>How often it fires, by word</h4>${Object.keys(WORDS).map(g => bar(g, share(rows, r => r.group === g))).join('')}
-    <h4>How often it fires, by opening</h4>${openings().map(o => bar(o, share(rows, r => r.opening === o))).join('')}`;
+    <p>Feature #${label.feature} fires for <b>${pct(rate.inside, 0)}</b> of the sentences the label describes and for <b>${pct(rate.outside, rate.outside && rate.outside < .01 ? 1 : 0)}</b> of the others. ${label.after}</p><p>${yours}</p></div>
+    <h4>How often it fires, by word</h4>${Object.keys(WORDS).map(g => bar(g, share(rows, r => r.group === g))).join('')}${label.opening ? '' : `
+    <h4>How often it fires, by opening</h4>${OPENINGS.map(o => bar(o, share(rows, r => r.opening === o))).join('')}`}`;
+}
+
+// The labels that held on this page, judged once more on openings and words nobody could choose.
+function survivors() {
+  const held = LABELS.filter(l => holds(rates(covered(l, trial.sentences).map(r => ({ ...r, strength: r.features[l.feature] })), l.fits)));
+  const still = l => holds({ inside: l.unseen[0] / 100, outside: l.unseen[1] / 100 });
+  return `<h4>Do the labels that held survive new sentences?</h4>
+    <p>We wrote down 30 new openings and 48 new words before looking at their results, then judged the ${held.length} labels again. Labels about one opening keep it and get only new words.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Labels judged on new sentences"><div class="side survivors"><table><tr><th>Label</th><th>Fires when it should</th><th>When it should not</th><th>Verdict</th></tr>${held.map(l =>
+    `<tr><th>${l.name}${l.opening ? `, after “${l.opening}”` : ''}</th><td>${l.unseen[0]}%</td><td>${l.unseen[1]}%</td><td class="${still(l) ? '' : 'failed'}">${still(l) ? 'still holds' : 'fails'}</td></tr>`).join('')}</table></div></div>
+    <p>Only <b>${held.filter(still).length} of ${held.length}</b> still holds. The others came close, but the rule is the same as before. So “holds” above only means it held for the sentences on this page. A label is as good as the tests it has passed.</p>`;
 }
 
 function render() {
@@ -98,7 +109,8 @@ function render() {
     const wrong = results.filter(r => !r.truth), caught = wrong.filter(r => r.caught).length;
     draw('trial', `<h3 class="claim">You judged ${results.filter(r => r.right).length} of ${LABELS.length} labels correctly</h3>
       <p>Your own tests exposed ${caught} of ${wrong.length} wrong labels. Every example you were shown was real, for true and false labels alike. That is why examples cannot settle the question.</p>
-      <p>The useful tests are the ones a label could fail: words it does not mention, and openings the examples left out.</p>
+      <p>The useful tests are the ones a label could fail. Try sentences it does not mention, where the feature should stay silent, and unusual ones it does mention, where it should fire.</p>
+      ${survivors()}
       <div class="controls"><button class="go" data-key="start" data-start="1">Try again</button></div>`);
     return;
   }

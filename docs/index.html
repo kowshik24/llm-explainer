@@ -119,6 +119,7 @@
       <h3>The full dictionary</h3>
       <p id="saeStatus" class="status"></p>
       <div id="dictionary" class="dictionary" role="group" aria-label="128 learned features"></div>
+      <p class="hint">A dictionary can hold dead entries. In the notebook’s dictionary, 61 of the 128 features never fire on any of the 480 sentences it was trained on.</p>
       <h3>Rebuild the state from its features</h3>
       <p>Switch features on and off. Move across the strips and read down a column: several features push the same number at once. That sharing is why the raw numbers are hard to read.</p>
       <div id="rebuild"></div>
@@ -153,7 +154,7 @@
     <div class="wrap">
       <h2>Prove this label wrong</h2>
       <p>Somebody looked at a feature, saw examples and gave it a name. The examples below are all real, yet some of the names are wrong. For each label you get 6 tests. Choose a sentence, see whether the feature fires, then decide.</p>
-      <p class="rule">A label holds if the feature fires for at least 9 in 10 sentences it describes, and for at most 1 in 20 of the others. We check 624 sentences: 13 openings with 48 words each.</p>
+      <p class="rule">A label holds if the feature fires for at least 9 in 10 sentences it describes, and for at most 1 in 20 of the others. We check 816 sentences: 17 openings with 48 words each. A label about one opening is checked on the 48 sentences with that opening.</p>
       <div id="trial" class="trial"></div>
     </div>
   </section>
@@ -176,7 +177,7 @@
       <div id="both" class="both"></div>
       <details><summary>What exactly is being edited?</summary>
         <ol><li>The model runs normally up to block 4. The last token’s state now holds 64 numbers.</li><li>We take the feature’s own pattern, also 64 numbers, and multiply it by how far you moved the dial from its natural strength.</li><li>That is added to the state. Everything the SAE failed to explain stays exactly as it was.</li><li>Blocks 5 to 8 run on the edited state and produce a new prediction.</li></ol>
-        <p>With the dial at its natural mark, step 2 multiplies by zero, so nothing changes. That shows any difference comes from the edit. It does not show that the feature is special, because any push changes something. For that we make 200 random pushes of the same size and compare. When stories continue, the edit stays on that one token and later words are left alone.</p>
+        <p>With the dial at its natural mark, step 2 multiplies by zero, so nothing changes. That shows any difference comes from the edit. It does not show that the feature is special, because any push changes something. For that we compare it with 400 pushes of the same size: 200 in random directions, and 200 that are the difference between two real sentences. When stories continue, the edit stays on that one token and later words are left alone.</p>
       </details>
     </div>
   </section>

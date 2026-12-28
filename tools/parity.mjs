@@ -4,7 +4,8 @@
 //      node tools/parity.mjs training  JavaScript SAE training only
 import { readFileSync } from 'node:fs';
 import { STORIES } from '../docs/js/stories.js';
-import { WORDS, LABELS, holds, rates, share } from '../docs/js/labels.js';
+import { OPENINGS, WORDS, LABELS, covered, holds, rates, share } from '../docs/js/labels.js';
+import { UNSEEN_OPENINGS, UNSEEN_WORDS } from './unseen.mjs';
 import { build, softmax, Trainer, explained, auc } from '../docs/js/engine.js';
 
 const read = p => readFileSync(new URL(p, import.meta.url));
@@ -64,15 +65,27 @@ if (only !== 'training') {
 
 if (only !== 'training') {
   console.log('Prove this label wrong');
-  const all = [...manifest.trainOpenings, ...manifest.testOpenings].flatMap(opening => Object.entries(WORDS).flatMap(([group, words]) => words.map(word =>
+  const sentences = (openings, words) => openings.flatMap(opening => Object.entries(words).flatMap(([group, list]) => list.map(word =>
     ({ opening, group, word, z: sae.encode(model.forward(tok.encode(`${opening} ${word} was`), { stopAfter: sae.layer }).states[sae.layer].subarray(-model.d)) }))));
-  const rowsOf = f => all.map(r => ({ ...r, strength: r.z[f] })), word = (f, w) => share(rowsOf(f), r => r.word === w);
-  check('624 sentences, as the page says', Math.abs(all.length - 624), 0);
-  for (const { feature, name, fits } of LABELS) check(`${name} ${[88, 0, 75].includes(feature) ? 'holds' : 'is wrong'}`, holds(rates(rowsOf(feature), fits)) === [88, 0, 75].includes(feature) ? 0 : 1, 0);
-  check('#27 fires for people more often than for animals', share(rowsOf(27), r => r.group === 'People') > share(rowsOf(27), r => r.group === 'Animals') ? 0 : 1, 0);
-  check('#41 follows orange and toy, not apple, banana or pear', word(41, 'orange') > .7 && word(41, 'toy') > .7 && ['apple', 'banana', 'pear'].every(w => word(41, w) === 0) ? 0 : 1, 0);
-  check('#67 fires for bus and house as often as for uniform, coat and hat', Math.min(word(67, 'bus'), word(67, 'house')) >= (word(67, 'uniform') + word(67, 'coat') + word(67, 'hat')) / 3 ? 0 : 1, 0);
-  check('#88 is silent for all other food', rowsOf(88).filter(r => r.word !== 'sandwich' && r.strength > 0).length, 0);
+  const page = sentences(OPENINGS, WORDS), fresh = sentences(UNSEEN_OPENINGS, UNSEEN_WORDS), freshWords = sentences([...new Set(LABELS.flatMap(l => l.opening ?? []))], UNSEEN_WORDS);
+  const of = (label, rows) => covered(label, rows).map(r => ({ ...r, strength: r.z[label.feature] })), yes = (name, ok) => check(name, ok ? 0 : 1, 0);
+  yes('the rule is 9 in 10 inside and 1 in 20 outside', holds({ inside: .9, outside: .05 }) && !holds({ inside: .899, outside: 0 }) && !holds({ inside: 1, outside: .051 }));
+  yes('816 sentences, as the page says', page.length === 816);
+  yes('30 new openings and 48 new words, none of them on the page', UNSEEN_OPENINGS.length === 30 && Object.values(UNSEEN_WORDS).flat().length === 48 && !UNSEEN_OPENINGS.some(o => OPENINGS.includes(o)) && !Object.values(UNSEEN_WORDS).flat().some(w => Object.values(WORDS).flat().includes(w)));
+  const expected = [true, true, false, false, true, true, false, false], truth = LABELS.map(l => holds(rates(of(l, page), l.fits)));
+  LABELS.forEach((l, i) => yes(`${l.name}${l.opening ? `, after "${l.opening}"` : ''} ${expected[i] ? 'holds' : 'is wrong'}`, truth[i] === expected[i]));
+  LABELS.forEach(l => { const r = rates(of(l, l.opening ? freshWords : fresh), l.fits); check(`${l.name}: rates on new sentences, as the page says`, Math.max(Math.abs(100 * r.inside - l.unseen[0]), Math.abs(100 * r.outside - l.unseen[1])), .5); });
+  yes('only the first label still holds on new sentences', LABELS.every((l, i) => (truth[i] && holds(rates(of(l, l.opening ? freshWords : fresh), l.fits))) === (i === 0)));
+  // The best score anyone can get by reading a label's kind without testing it: topic or opening, broad or narrow, "starts with" or not.
+  const kinds = [l => !!l.opening, l => /and/.test(l.name), l => /^Starts/.test(l.name)], best = read => { const seen = {}; LABELS.forEach((l, i) => (seen[read(l)] ??= [0, 0])[+truth[i]]++); return Object.values(seen).reduce((n, c) => n + Math.max(...c), 0); };
+  check('labels a reader can guess from topic or opening', best(kinds[0]), 4);
+  check('labels a reader can guess from every kind together', best(l => kinds.map(k => k(l)).join()), 5);
+  const after = (i, test) => share(of(LABELS[i], page), test);
+  yes('#27 after "One day the" fires for every person', after(2, r => r.group === 'People') === 1);
+  yes('#120 after "Soon the" fires for most vehicles', after(3, r => r.group === 'Vehicles') > .5);
+  yes('#77 tells "In" from "Inside"', after(5, r => r.opening === 'Inside the house the') < .1);
+  yes('#75 fires after "And the" and "So the"', ['And the', 'So the'].every(o => after(6, r => r.opening === o) > .5));
+  yes('#0 fires after "Near the pond the" and "Inside the house the"', ['Near the pond the', 'Inside the house the'].every(o => after(7, r => r.opening === o) > .5));
 }
 
 if (only !== 'model') {
@@ -87,6 +100,9 @@ if (only !== 'model') {
   };
   const train = collect(manifest.trainOpenings, 0, 12), test = collect(manifest.testOpenings, 12, 16);
   console.log('  exported SAE explains', explained(sae, train.X).toFixed(3), 'train,', explained(sae, test.X).toFixed(3), 'test');
+  const silent = sae.bias.map(() => 1);
+  for (let r = 0; r < train.X.length; r += model.d) sae.encode(train.X.subarray(r, r + model.d)).forEach((v, f) => { if (v) silent[f] = 0; });
+  check('61 of 128 features never fire on the 480 training sentences, as the page says', Math.abs(silent.reduce((a, b) => a + b) - 61) + Math.abs(train.labels.length - 480) + Math.abs(silent.length - 128), 0);
   const trainer = new Trainer(train.X, model.d), t0 = performance.now();
   const start = trainer.sae.bias.slice();
   let loss; for (let i = 0; i < 1000; i++) loss = trainer.step();

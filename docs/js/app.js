@@ -614,7 +614,8 @@ function renderSurgery() {
   renderControl(same ? null : moved(before, after));
 }
 
-// The control for an edit: pushes of the same size in random directions. The fixed seed makes every visit show the same 200.
+// Two controls for an edit, both made of pushes of the same size. Random pushes point anywhere. Natural pushes are the
+// difference between two real sentences, picked from all 13 openings. The fixed seeds make every visit show the same pushes.
 const PUSHES = 200;
 const surgerySeen = new Promise(done => new IntersectionObserver((entries, watcher) => { if (entries.some(e => e.isIntersecting)) { watcher.disconnect(); done(); } }).observe($('surgery')));
 function seededRandom(a) {
@@ -624,21 +625,30 @@ let latestControl;
 async function renderControl(effect) {
   const mine = latestControl = {}, box = $('control');
   if (effect === null) { box.innerHTML = ''; return; }
-  box.innerHTML = `<p class="hint">Comparing with ${PUSHES} random pushes of the same size</p>`;
-  const run = S.run, before = softmax(S.logits), { layer, delta } = currentEdit(), size = Math.hypot(...delta), random = seededRandom(1), moves = [];
+  box.innerHTML = `<p class="hint">Comparing with ${2 * PUSHES} other pushes of the same size</p>`;
+  const run = S.run, before = softmax(S.logits), { layer, delta } = currentEdit(), size = Math.hypot(...delta);
   await surgerySeen;
+  await sentenceSets();
   await new Promise(done => setTimeout(done, 300));   // wait until the dial rests
-  for (let end = 0; moves.length < PUSHES;) {
+  const real = Object.values(data).flatMap(set => set.rows), a = seededRandom(1), b = seededRandom(2);
+  const makers = {
+    random: () => Float32Array.from(delta, () => Math.sqrt(-2 * Math.log(1 - a())) * Math.cos(2 * Math.PI * a())),
+    natural: () => { const i = Math.floor(b() * real.length), j = (i + 1 + Math.floor(b() * (real.length - 1))) % real.length; return real[i].map((v, n) => v - real[j][n]); },
+  };
+  const moves = { random: [], natural: [] };
+  let end = 0;
+  for (const kind in makers) while (moves[kind].length < PUSHES) {
     if (performance.now() > end) { await frame(); end = performance.now() + 10; }
     if (latestControl !== mine) return;
-    const push = Float32Array.from(delta, () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random())), scale = size / Math.hypot(...push);
-    moves.push(moved(before, softmax(model.logitsAfterEdit(run, layer, push.map(v => v * scale)))));
+    const push = makers[kind](), scale = size / Math.hypot(...push);
+    moves[kind].push(moved(before, softmax(model.logitsAfterEdit(run, layer, push.map(v => v * scale)))));
   }
-  moves.sort((a, b) => a - b);
-  const typical = moves[PUSHES / 2], weaker = moves.filter(v => v < effect).length, max = 1.05 * Math.max(effect, moves.at(-1));
-  box.innerHTML = `<h3>Is that a lot?</h3><div class="pushes" aria-hidden="true">${moves.map(v => `<i style="left:${100 * v / max}%"></i>`).join('')}<b style="left:${100 * effect / max}%"></b></div>
-    <p>This edit moves <b>${pct(effect, 0)}</b> of the chance. A random push of the same size typically moves <b>${pct(typical, 0)}</b>. The edit beats <b>${weaker} of ${PUSHES}</b> random pushes${effect <= typical ? ', so it does no more than a typical one' : ''}.</p>
-    <p class="hint">Each thin line is one random push. The thick orange line is your edit. Further right means a bigger change.</p>`;
+  const max = 1.05 * Math.max(effect, ...moves.random, ...moves.natural), typical = {}, weaker = {};
+  for (const kind in moves) { moves[kind].sort((x, y) => x - y); typical[kind] = moves[kind][PUSHES / 2]; weaker[kind] = moves[kind].filter(v => v < effect).length; }
+  const strip = (kind, name) => `<h4>${name}</h4><div class="pushes" aria-hidden="true">${moves[kind].map(v => `<i style="left:${100 * v / max}%"></i>`).join('')}<b style="left:${100 * effect / max}%"></b></div>`;
+  box.innerHTML = `<h3>Is that a lot?</h3>${strip('random', 'Random pushes')}${strip('natural', 'Natural pushes')}
+    <p>This edit moves <b>${pct(effect, 0)}</b> of the chance. A random push of the same size typically moves <b>${pct(typical.random, 0)}</b>, a natural one <b>${pct(typical.natural, 0)}</b>. The edit beats <b>${weaker.random} of ${PUSHES}</b> random pushes and <b>${weaker.natural} of ${PUSHES}</b> natural ones${effect <= typical.natural ? ', so it does no more than a typical natural push' : ''}.</p>
+    <p class="hint">Each thin line is one push. The thick orange line is your edit. Further right means a bigger change. A natural push is the difference between two real sentences, so it points in a direction the model really uses.</p>`;
 }
 
 // ---------- training ----------
@@ -689,7 +699,7 @@ function renderCurve() {
 function renderRuns() {
   const row = (name, r, i) => `<tr><td>${name}</td><td>${r.sae.k}</td>${Object.values(data).map(set => `<td>${pct(explained(r.sae, set.X), 0)}</td>`).join('')}<td>#${r.sae.focus[0]}</td><td><button data-key="${i}" data-run="${i}" aria-pressed="${S.sae === r.sae}">${S.sae === r.sae ? 'In use' : 'Use it above'}</button></td></tr>`;
   draw('runs', `<table><tr><th>Run</th><th>At once</th><th>Training sentences</th><th>New nouns</th><th>New openings</th><th>Both new</th><th>Animal candidate</th><th></th></tr>${row('From the notebook', { sae: original }, -1)}${runs.filter(r => r.done).map((r, i) => row(`Yours ${i + 1}`, r, i)).join('')}</table>
-    <p class="hint" style="margin-top:14px">Percentages show how much of the state the SAE explains. New nouns are easy for it, new openings are not. The animal candidate gets a new number each time. Feature numbers are arbitrary slots, so a number from one run says nothing about another. The scores on new openings also shift between runs, because each run starts from random weights. The notebook’s run was a lucky one: ten others trained with the same settings explained 31% to 48% when both were new.</p>`);
+    <p class="hint" style="margin-top:14px">Percentages show how much of the state the SAE explains. New nouns are easy for it, new openings are not. The animal candidate gets a new number each time. Feature numbers are arbitrary slots, so a number from one run says nothing about another. The scores on new openings also shift between runs, because each run starts from random weights. The notebook’s run was a lucky one: ten others trained with the same settings explained roughly 30% to 50% when both were new.</p>`);
 }
 
 // ---------- wiring ----------

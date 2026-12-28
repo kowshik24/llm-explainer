@@ -168,7 +168,7 @@ section:nth-of-type(even){background:var(--tint)}
 .marks .hit{background:#00755f;border-color:#00755f}.marks .miss{border-color:#a35600;background:linear-gradient(45deg,transparent 42%,#a35600 42% 58%,transparent 58%)}
 
 /* prove this label wrong */
-.rule{margin-top:10px}.trial{margin-top:24px}.trial h4{margin:22px 0 8px;font-size:16px}
+.rule{margin-top:10px}.survivors{max-width:860px;margin:14px 0}.survivors .failed{color:#a35600}.trial{margin-top:24px}.trial h4{margin:22px 0 8px;font-size:16px}
 .claim{line-height:1.15;font-size:28px;font-weight:800;letter-spacing:-.015em;margin:2px 0 4px}.claim+p+p{margin-top:10px}
 .trialCols{display:grid;grid-template:"shown pick" auto "tried pick" 1fr / minmax(0,1fr) minmax(0,1fr);gap:0 56px;align-items:start}.shown{grid-area:shown}.pickTest{grid-area:pick}.tried{grid-area:tried}
 .trialCols .controls{margin:14px 0}.trialCols p+p{margin-top:8px}.trialCols h4:first-child{margin-top:18px}
@@ -293,7 +293,7 @@ section:nth-of-type(even){background:var(--tint)}
 #labelNote{min-height:88px}#labelTable{min-height:210px;min-width:700px;max-width:860px;margin-top:16px}#labelTable tr:first-child th+th{text-align:center}#labelTable tr:nth-child(2) th{text-align:right;font-weight:600;border-bottom:1.5px solid var(--line)}#labelTable .failed{color:#a35600;font-weight:700}
 .later{margin-top:44px;font-size:22px}
 #control{max-width:760px;margin-top:22px;min-height:150px}#control p+p{margin-top:6px}
-.pushes{position:relative;height:44px;border-bottom:1.5px solid #b9b8d6;margin-bottom:12px}
+#control h4{margin:14px 0 0;font-size:15px}.pushes{position:relative;height:44px;border-bottom:1.5px solid #b9b8d6;margin-bottom:12px}
 .pushes i{position:absolute;bottom:0;width:2px;height:26px;margin-left:-1px;background:var(--before);opacity:.22}.pushes b{position:absolute;bottom:0;width:5px;height:44px;margin-left:-2px;border-radius:2px;background:var(--after)}
 
 details{margin-top:18px;max-width:74ch}
@@ -323,5 +323,5 @@ details p,details ol{margin:8px 0 0}details ol{padding-left:22px}details li{marg
   .guide{grid-template-columns:minmax(0,1fr);gap:20px}.guide h3{font-size:23px}
   #output{overflow:visible}#output>div{width:auto}#machine #guide{order:0}#output{order:1}
 }
-@media(max-width:480px){#labelNote{min-height:274px}}
+@media(max-width:480px){.survivors{padding:12px 8px;font-size:14px}.survivors table{font-size:14px}#labelNote{min-height:274px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}

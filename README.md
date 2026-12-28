@@ -29,7 +29,11 @@ Push the repository, then choose **Settings → Pages → Deploy from a branch �
 | `docs/data/` | Model weights (scaled int16, 7.3 MB), tokenizer merges, SAE prompts |
 | `tools/export.py` | Regenerates `docs/data/` by running cells from `TinyStories_Visual_Lab.ipynb` |
 | `tools/parity.mjs` | Compares the JavaScript engine with PyTorch reference numbers |
+| `tools/page_test.py` | Opens the page in a browser and checks the exercise, the label scores and one edit |
+| `tools/unseen.mjs` | Openings and words that judge the exercise’s labels on new sentences |
+| `tools/seeds.py` | Retrains the SAE with ten other seeds |
 | `*.ipynb` | The original labs |
+| `Inside_TinyStories.html` | The first single-file prototype, kept for reference. The site does not use it |
 
 ## Regenerate and check
 
@@ -37,9 +41,13 @@ Push the repository, then choose **Settings → Pages → Deploy from a branch �
 pip install torch transformers==4.57.3 matplotlib requests
 python tools/export.py
 node tools/parity.mjs
+pip install playwright && playwright install chromium
+python tools/page_test.py
 ```
 
-The SAE is retrained during export, so feature numbers and strengths can differ slightly between machines.
+GitHub runs both tests on every push.
+
+The SAE is retrained during export, so feature numbers and strengths can differ slightly between machines. If they do, `parity.mjs` fails, and the feature numbers and texts in `docs/js/labels.js` need new choices. Choose them on other sentences than those in `tools/unseen.mjs`.
 
 ## Licence
 
