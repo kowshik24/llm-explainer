@@ -322,7 +322,7 @@ function outputParts() {
   }, {
     short: 'Softmax', title: 'Turn scores into chances',
     tile: () => `<div class="mid tall">${top.map(i => `<i style="width:${100 * softmax(S.logits, S.temperature)[i] / softmax(S.logits, S.temperature)[top[0]]}%"></i>`).join('')}</div>`,
-    full: () => `<div class="lead row2"><span>From score to chance</span><label class="headPick">Temperature <output>${S.temperature.toFixed(1)}</output><input type="range" min="0.1" max="2" step="0.1" value="${S.temperature}" data-temperature></label></div><div id="softmaxTable">${softmaxTable()}</div>`,
+    full: () => `<div class="lead row2"><span>From score to chance</span><label class="headPick">Temperature <output>${S.temperature.toFixed(1)}</output><input type="range" aria-label="Temperature" min="0.1" max="2" step="0.1" value="${S.temperature}" data-temperature></label></div><div id="softmaxTable">${softmaxTable()}</div>`,
     text: `<p>Scores can be any number. To become chances they are divided by the <b>temperature</b>, raised as a power, and scaled so that all 50,257 add up to 100%.</p><p>Drag the temperature. Low values stretch the gaps, so the favourite wins almost every time. High values shrink them, so unusual words get a chance.</p>`,
     more: 'Only the gap to the best score matters, so the table shows gaps. A gap of −1 at temperature 1 makes a word about 2.7 times less likely than the favourite.',
     side: () => `<h4>Chances add up</h4><p>The 8 words listed hold <b>${pct(top.reduce((s, i) => s + softmax(S.logits, S.temperature)[i], 0))}</b> of the total. The rest is spread over ${(tok.vocab.length - 8).toLocaleString('en')} other tokens.</p>`,

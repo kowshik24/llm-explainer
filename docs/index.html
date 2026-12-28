@@ -30,6 +30,7 @@
 <main>
   <section class="hero">
     <div class="wrap">
+      <div id="game" class="game" hidden></div>
       <div class="examples" id="examples" role="group" aria-label="Example sentences"></div>
       <p id="storyText" class="storyText" hidden></p>
       <div id="loading" class="loading" role="status"><span id="loadText">Loading the model…</span><div class="meter"><i id="loadBar"></i></div></div>
@@ -43,7 +44,7 @@
           <h2>What comes next?</h2>
           <div id="nextBars"></div>
           <label class="slider">Temperature <output id="tempOut">1.0</output>
-            <input type="range" id="temp" min="0.1" max="2" step="0.1" value="1"></label>
+            <input type="range" id="temp" aria-label="Temperature" min="0.1" max="2" step="0.1" value="1"></label>
           <p class="hint">Low picks the favourite almost every time. High takes risks. Select a word to add it.</p>
           <button id="how">See how a word is chosen</button>
         </div></div>
@@ -112,7 +113,7 @@
   <section id="microscope">
     <div class="wrap">
       <h2>A microscope for 64 tangled numbers</h2>
-      <p>You have seen what every layer computes. What the numbers <em>mean</em> is a harder question. After block 4, the last token holds everything the model knows so far in 64 numbers. No single number means much alone. A separate tool, a sparse autoencoder (SAE), tries to describe them using a few patterns from a dictionary of 128. It is attached from outside. The language model never sees it. Open its four steps:</p>
+      <p>You have seen what every layer computes. What the numbers <em>mean</em> is a harder question. After block 4, the last token holds everything the model knows so far in 64 numbers. A single number can hint at something, but most take part in many patterns at once. A separate tool, a sparse autoencoder (SAE), tries to describe all 64 using a few patterns from a dictionary of 128. Whether its patterns really beat the raw numbers is something you can check below. It is attached from outside. The language model never sees it. Open its four steps:</p>
       <div class="flowScroll"><div id="scope" class="scope"></div></div>
       <div id="scopeGuide" class="guide"></div>
       <h3>The full dictionary</h3>
@@ -136,10 +137,14 @@
       </div>
       <div id="nouns"></div>
       <p id="verdict" class="finding" aria-live="polite"></p>
-      <details id="aucBox"><summary>How were the candidate features chosen?</summary>
-        <p>The SAE was trained without labels, so nobody told it what a feature should mean. Afterwards we asked, for each group and each of the 128 features: if you draw one word from the group and one from outside, how often does the feature respond more strongly to the group’s word? The winner became that group’s candidate.</p>
-        <p>This score is called AUC. 50% is a coin flip, 100% is perfect. The choice was made on training sentences only. The last column is the fair test, with nouns and openings that played no part in the choice.</p>
-        <div id="aucTable" class="side"></div>
+      <h3 class="later">Do the labels hold up?</h3>
+      <p>A label is only useful if it works on sentences nobody used to choose it. The score asks: draw one word from the group and one from outside, how often does the feature respond more strongly to the group’s word? 50% is a coin flip, 100% is perfect. As a rival, we picked the best of the 64 raw numbers in the same way.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Scores of labels on new sentences"><div id="labelTable" class="side"><p>Running the model on new sentences</p></div></div>
+      <p id="labelNote" class="finding" aria-live="polite"></p>
+      <details><summary>How were the labels chosen and tested?</summary>
+        <p>The SAE was trained without labels, so nobody told it what a feature should mean. Afterwards we asked, for each group and each of the 128 features: how well does this feature separate the group from the rest? The winner became that group’s candidate. The raw numbers went through the same contest, where a low value may also be the signal.</p>
+        <p>This score is called AUC. The choice was made on training sentences only. The table uses sentences that played no part in it. We call a label failed when it scores below 60% on fully new sentences. That line is our choice, not a law.</p>
+        <p>Do not read too much into small gaps. Each group has only 4 new nouns and there are only 3 new openings.</p>
       </details>
     </div>
   </section>
@@ -147,7 +152,7 @@
   <section id="surgery">
     <div class="wrap">
       <h2>Now change its mind</h2>
-      <p>Turn one feature down, or force it on where it was silent. We add or subtract only that feature’s pattern at the last token, right after block 4. The other four blocks then run for real.</p>
+      <p>Turn one feature down, or force it on where it was silent. We add or subtract only that feature’s pattern at the last token, right after block 4. The other four blocks then run for real. Parts you switched off further up are working again here.</p>
       <div class="controls" id="surgeryFeatures" role="group" aria-label="Feature to edit"></div>
       <div class="dial">
         <label for="strength" id="strengthLabel"></label>
@@ -157,11 +162,12 @@
       <div class="legend"><span><i class="before"></i>Original</span><span><i class="after"></i>After edit</span></div>
       <div id="edited"></div>
       <p id="editNote" class="finding" aria-live="polite"></p>
+      <div id="control"></div>
       <div class="controls"><button id="continueBoth" class="go">Continue both stories</button><span class="hint">Same dice rolls for both, temperature 0.7. Any difference comes from the edit.</span></div>
       <div id="both" class="both"></div>
       <details><summary>What exactly is being edited?</summary>
         <ol><li>The model runs normally up to block 4. The last token’s state now holds 64 numbers.</li><li>We take the feature’s own pattern, also 64 numbers, and multiply it by how far you moved the dial from its natural strength.</li><li>That is added to the state. Everything the SAE failed to explain stays exactly as it was.</li><li>Blocks 5 to 8 run on the edited state and produce a new prediction.</li></ol>
-        <p>With the dial at its natural mark, step 2 multiplies by zero, so nothing changes. That is the control: any difference you see comes from the edit. When stories continue, the edit stays on that one token and later words are left alone.</p>
+        <p>With the dial at its natural mark, step 2 multiplies by zero, so nothing changes. That shows any difference comes from the edit. It does not show that the feature is special, because any push changes something. For that we make 200 random pushes of the same size and compare. When stories continue, the edit stays on that one token and later words are left alone.</p>
       </details>
     </div>
   </section>
@@ -171,7 +177,7 @@
       <h2>Build your own microscope</h2>
       <p>The SAE is small enough to train right here. It reads 480 sentences such as “The cat was”, then practises rebuilding the model’s 64 numbers. It never sees the words animal, food, vehicle or clothes. Choose how many features it may use at once, train it, and compare runs.</p>
       <div class="controls">
-        <label class="slider">Features allowed at once <output id="kOut">6</output><input type="range" id="k" min="1" max="16" value="6"></label>
+        <label class="slider">Features allowed at once <output id="kOut">6</output><input type="range" id="k" aria-label="Features allowed at once" min="1" max="16" value="6"></label>
         <button id="trainGo" class="go">Train for 1,000 steps</button>
         <span id="trainStatus" class="hint" role="status"></span>
       </div>
@@ -188,7 +194,7 @@
     <div class="wrap">
       <h2>What you can and cannot conclude</h2>
       <p>Editing a feature and seeing the prediction move shows that this direction matters for this sentence. It does not show that the feature means one tidy concept. The labels here come from 64 nouns and a handful of openings, and you have seen how quickly a label breaks.</p>
-      <p>The SAE learned only from sentences ending in “was”. It rebuilds those well, and does clearly worse on nouns and openings it never saw. On other sentences, treat its features as a rough guess. Overlapping patterns show how the SAE describes a state. They do not prove the model itself stores information that way.</p>
+      <p>The SAE learned only from sentences ending in “was”. It rebuilds those well, even with nouns it never saw, but does clearly worse after openings it never saw. On other sentences, treat its features as a rough guess. Overlapping patterns show how the SAE describes a state. They do not prove the model itself stores information that way.</p>
       <h3>How this page works</h3>
       <p>The model has 8 blocks, 16 heads and 64 numbers per token. Its weights are rounded to 16 bits and downloaded once, then everything runs in plain JavaScript on your device. Your text is never sent anywhere. Results were checked against the original PyTorch model.</p>
       <p class="links"><a href="https://huggingface.co/roneneldan/TinyStories-1M">TinyStories-1M model</a><a href="https://arxiv.org/abs/2305.07759">TinyStories paper</a><a href="https://arxiv.org/abs/2309.08600">Sparse autoencoders</a><a href="https://arxiv.org/abs/2406.04093">TopK training</a><a href="https://poloclub.github.io/transformer-explainer/">Inspired by Transformer Explainer</a></p>

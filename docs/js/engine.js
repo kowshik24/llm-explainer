@@ -116,19 +116,26 @@ export class Model {
   }
 
   // Updates h in place and returns every intermediate result, so the page can show them.
-  block(h, T, l, broken) {
-    const { d, heads } = this, dh = d / heads, name = `h.${l}.`;
+  // With past (an earlier result for this block), h holds only the last token and the keys and values of earlier tokens are reused.
+  block(h, T, l, broken, past) {
+    const { d, heads } = this, dh = d / heads, name = `h.${l}.`, first = T - h.length / d;
     const before = h.slice(), normed = this.norm(h, name + 'ln_1');
     const at = name + 'attn.attention.';
-    const q = this.linear(normed, at + 'q_proj', d), k = this.linear(normed, at + 'k_proj', d), v = this.linear(normed, at + 'v_proj', d);
-    const mixed = new Float32Array(T * d), weights = new Float32Array(heads * T * T);
-    for (let n = 0; n < heads; n++) for (let t = 0; t < T; t++) {
+    const q = this.linear(normed, at + 'q_proj', d), [k, v] = ['k', 'v'].map(n => {
+      const own = this.linear(normed, at + n + '_proj', d);
+      if (!past) return own;
+      const all = past[n].slice();
+      all.set(own, first * d);
+      return all;
+    });
+    const mixed = new Float32Array(h.length), weights = past ? null : new Float32Array(heads * T * T);
+    for (let n = 0; n < heads; n++) for (let t = first; t < T; t++) {
       const off = broken?.has(`${l}.${n}`);
       const scores = new Float32Array(t + 1);   // only this token and earlier ones
-      const here = t * d + n * dh;
+      const here = (t - first) * d + n * dh;
       for (let s = 0; s <= t; s++) scores[s] = dot(q, here, k, s * d + n * dh, dh);
       const a = softmax(scores);
-      weights.set(a, (n * T + t) * T);
+      weights?.set(a, (n * T + t) * T);
       if (!off) for (let i = 0; i < dh; i++) {
         let sum = 0;
         for (let s = 0, j = n * dh + i; s <= t; s++, j += d) sum += a[s] * v[j];
@@ -168,6 +175,14 @@ export class Model {
       for (let i = 0; i < d; i++) y[t + i] = (x[t + i] - mean) / s * g[i] + b[i];
     }
     return y;
+  }
+
+  // Same result as logits(forward(ids, { edit })) for an edit on the last token, but much faster:
+  // no earlier token can see the last one, so only that token has to run again.
+  logitsAfterEdit(run, layer, delta) {
+    const h = (layer ? run.blocks[layer - 1].after : run.states[0]).slice(-this.d).map((v, i) => v + delta[i]);
+    for (let l = layer; l < this.layers; l++) this.block(h, run.ids.length, l, null, run.blocks[l]);
+    return this.guess(h);
   }
 
   // Scores for every vocabulary entry, read from the last token's final state.

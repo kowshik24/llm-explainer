@@ -1,6 +1,7 @@
 import { build, softmax, topIndices, Trainer, explained, auc } from './engine.js';
 import { $, esc, pct, num, peak, frame, S, tok, model, original, manifest, setModel, last, stateAt, tokenHTML, tokenText, signed, violet, cells, mix, paint, showTip, hideTip, draw, onClick } from './shared.js';
 import { renderFlow, renderStage, renderGuesses, openStage, stepCount, findHardest, renderScope, wireLayers } from './layers.js';
+import { STORIES } from './stories.js';
 
 const EXAMPLES = ['Mia saw that the fox was', 'Mia saw that the pie was', 'Mia saw that the boy was', 'Suddenly the fox was', 'Once upon a time, there was a little'];
 const OTHERS = ['boy', 'girl', 'man', 'king', 'dragon', 'robot', 'toy', 'tree'];
@@ -81,9 +82,13 @@ async function writeStory() {
 
 // ---------- sparse autoencoder ----------
 
+// A label counts as failed below this score on fully new sentences. 50% is a coin flip.
+const PASS = .6;
 const featureName = f => {
-  const i = S.sae.focus.indexOf(f);
-  return `#${f}` + (i < 0 ? '' : ` (candidate for ${Object.keys(manifest.groups)[i].toLowerCase()})`);
+  const i = S.sae.focus.indexOf(f), score = S.sae.scores?.[i]?.both;
+  if (i < 0) return `#${f}`;
+  const group = Object.keys(manifest.groups)[i].toLowerCase();
+  return `#${f} ` + (score === undefined ? `(candidate for ${group})` : score < PASS ? `(failed as a label for ${group}, ${pct(score, 0)})` : `(${group}, ${pct(score, 0)} on new sentences)`);
 };
 const activeFeatures = () => [...S.z.keys()].filter(f => S.z[f] > 0).sort((a, b) => S.z[b] - S.z[a]);
 
@@ -175,6 +180,51 @@ function renderMeaning() {
   $('verdict').innerHTML = `After “${esc(S.opening)}…”, feature #${f} ` + (lit.length
     ? `responds to ${lit.map(([g, n, of]) => `<b>${n} of ${of}</b> in ${g.toLowerCase()}`).join(', ')}. The strongest response is <b>${esc(strongest)}</b> at ${strength[strongest].toFixed(1)}. ${S.others || S.words.length ? 'Does your label still fit?' : 'What would you name it? Now try to prove yourself wrong.'}`
     : 'stays silent for every word here. The same nouns, a different opening, and the clue is gone. A feature depends on the whole sentence.');
+}
+
+// ---------- do the labels hold up? ----------
+
+// The four kinds of sentence: the SAE's training set, and three sets that are new to it in different ways.
+let data, collecting;
+const sentenceSets = () => collecting ??= (async () => {
+  let end = performance.now() + 10;
+  const collect = async (openings, from, to) => {
+    const X = [], labels = [];
+    for (const [c, nouns] of Object.values(manifest.groups).entries()) for (const w of nouns.slice(from, to)) for (const o of openings) {
+      X.push(...wasState(o, w));
+      labels.push(c);
+      if (performance.now() > end) { await frame(); end = performance.now() + 10; }
+    }
+    return { X: Float32Array.from(X), labels, rows: labels.map((_, r) => X.slice(r * model.d, (r + 1) * model.d)) };
+  };
+  const { trainOpenings, testOpenings, trainNouns } = manifest;
+  return data = {
+    train: await collect(trainOpenings, 0, trainNouns),
+    nouns: await collect(trainOpenings, trainNouns),
+    openings: await collect(testOpenings, 0, trainNouns),
+    both: await collect(testOpenings, trainNouns),
+  };
+})();
+const groupScore = ({ rows, labels }, c, read) => auc(rows.map(read), labels.map(l => l === c));
+
+// Scores each group's feature on new sentences. rivals does the same for the best of the 64 raw numbers, also chosen on training sentences.
+let rivals;
+function scoreLabels(sae) {
+  const onNew = (c, read) => ({ nouns: groupScore(data.nouns, c, read), both: groupScore(data.both, c, read) });
+  sae.scores = sae.focus.map((f, c) => onNew(c, x => sae.encode(x)[f]));
+  rivals ??= sae.focus.map((_, c) => {
+    const scores = Array.from({ length: model.d }, (_, i) => groupScore(data.train, c, x => x[i]));
+    const i = topIndices(scores.map(v => Math.max(v, 1 - v)), 1)[0], sign = scores[i] < .5 ? -1 : 1;
+    return { i, sign, ...onNew(c, x => sign * x[i]) };
+  });
+}
+
+function renderLabels() {
+  const { scores, focus } = S.sae, groups = Object.keys(manifest.groups), atLeast = set => groups.filter((_, c) => rivals[c][set] >= scores[c][set]).length;
+  $('labelTable').innerHTML = `<table><tr><th rowspan="2">Group</th><th colspan="3">SAE feature</th><th colspan="3">Best raw number</th></tr>
+    <tr>${'<th></th><th>New nouns</th><th>New nouns and openings</th>'.repeat(2)}</tr>${groups.map((g, c) => `<tr><th>${g}</th><td>#${focus[c]}</td><td>${pct(scores[c].nouns, 0)}</td><td class="${scores[c].both < PASS ? 'failed' : ''}">${pct(scores[c].both, 0)}${scores[c].both < PASS ? ', failed' : ''}</td><td>${rivals[c].sign < 0 ? 'low ' : ''}number ${rivals[c].i + 1}</td><td>${pct(rivals[c].nouns, 0)}</td><td>${pct(rivals[c].both, 0)}</td></tr>`).join('')}</table>`;
+  $('labelNote').innerHTML = `On fully new sentences, one raw number does at least as well as the feature in <b>${atLeast('both')} of ${groups.length}</b> groups. When only the nouns are new, it does so in <b>${atLeast('nouns')} of ${groups.length}</b>.`
+    + (rivals[0].both >= scores[0].both ? ` So #${focus[0]} has not earned the name “animal feature” yet: plain number ${rivals[0].i + 1} finds animals at least as well.` : '');
 }
 
 // ---------- comparing two predictions ----------
@@ -427,6 +477,79 @@ function renderHandOff() {
   box.innerHTML = `<h3>Where the answer is carried</h3><ul>${runs.map(r => `<li>${span(r)}: ${r.who < 0 ? `no single square brings back half. The best manages ${share(r)}.` : `${tokenHTML(swap.ids[r.who])}. Copying its square brings back ${share(r)}.`}</li>`).join('')}</ul>`;
 }
 
+// ---------- beat the model ----------
+
+const ROUNDS = 10, NAMES = ['You', 'Model'];
+// marks holds one [you, model] pair per finished round. now is the round on screen.
+const game = { deck: [], marks: [], now: null };
+
+function shuffle(list) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function startGame() {
+  if (game.deck.length < ROUNDS) game.deck = shuffle(STORIES);
+  game.marks = [];
+  nextRound();
+  $('game').scrollIntoView();
+}
+
+// The model reads the same story and picks its likeliest word among the same four options.
+function nextRound() {
+  const [text, words, clue] = game.deck.pop(), p = softmax(model.logits(model.forward(tok.encode(text))));
+  const options = words.split(' ').map(word => ({ word, p: p[tok.encode(' ' + word)[0]] }));
+  game.now = { text, clue, answer: options[0].word, picks: [null, options.reduce((a, b) => b.p > a.p ? b : a).word], options: shuffle(options), free: favourite(p) };
+  game.now.freeShare = p[game.now.free];
+  renderGame();
+  $('game').querySelector('.option').focus({ preventScroll: true });
+}
+
+function pickWord(word) {
+  const { now } = game;
+  now.picks[0] = word;
+  game.marks.push(now.picks.map(w => w === now.answer));
+  renderGame();
+  $('game').querySelector('.go').focus({ preventScroll: true });
+}
+
+function renderGame() {
+  const { now, marks } = game, points = NAMES.map((_, i) => marks.filter(m => m[i]).length);
+  if (!now) {
+    draw('game', `<div class="invite"><div><h2>Can you beat the model?</h2><p>Read a tiny story and guess the next word. The model gets the same story and the same four words.</p></div><button class="go" data-key="start" data-start="1">Play ${ROUNDS} rounds</button></div>`);
+    return;
+  }
+  const score = `<div class="score">${NAMES.map((name, i) => `<b>${name}</b><span class="marks" aria-hidden="true">${Array.from({ length: ROUNDS }, (_, r) => `<i class="${marks[r] ? marks[r][i] ? 'hit' : 'miss' : ''}"></i>`).join('')}</span><output aria-label="${name}: ${points[i]} points">${points[i]}</output>`).join('')}</div>`;
+  const stop = '<button data-key="stop" data-stop="1">Close game</button>';
+  if (now.over) {
+    const [you, it] = points;
+    draw('game', `<div class="round"><div><h2>${you > it ? 'You beat the model' : you < it ? 'The model beat you' : 'It is a draw'}, ${you} to ${it}</h2>
+      <p>You both did the same job: read the words so far, then choose the next one. That is the one task this model was trained for. Its misses are telling. In 5 of the 10 stories it gets wrong, it picks a word that already stood in the story, such as mouse, three or carrots, instead of following the clue.</p>
+      <p class="hint">We wrote these stories for this page and hid a clue in each. Of all ${STORIES.length}, the model gets 10 right. Other stories would give another score.</p>
+      <div class="controls"><button class="go" data-key="start" data-start="1">Play again</button>${stop}</div></div>${score}</div>`);
+    return;
+  }
+  const done = now.picks[0] !== null, max = Math.max(...now.options.map(o => o.p)), [you, it] = done ? marks.at(-1) : [];
+  const verdict = you ? it ? 'You both got it.' : 'Point for you.' : it ? 'Point for the model.' : 'Neither of you got it.';
+  draw('game', `<div class="round"><div>
+    <p class="hint">Round ${marks.length + !done} of ${ROUNDS}</p>
+    <p class="tale">${esc(now.text)} <span class="gap">${done ? esc(now.answer) : '<span class="blank">missing word</span>'}</span></p>
+    <div class="options" role="group" aria-label="Choose the next word">${now.options.map(({ word, p }) => `<button class="option ${done ? word === now.answer ? 'right' : now.picks.includes(word) ? 'wrong' : 'rest' : ''}" data-key="${word}" data-pick="${word}" ${done ? 'disabled' : ''}><b>${word}</b>${done ? `<span class="who">${NAMES.filter((_, i) => now.picks[i] === word).join(' and ')}</span><span class="track"><i style="width:${100 * p / max}%"></i></span><span>${pct(p)}</span>` : ''}</button>`).join('')}</div>
+    <div class="verdict" aria-live="polite">${done ? `<p><b>${verdict}</b> ${now.clue}</p><p class="hint">Bars show the model’s chance for each word. Free to say anything, its favourite was ${tokenHTML(now.free)}, at ${pct(now.freeShare, 0)}.</p>` : '<p class="hint">The model has already chosen. Your turn.</p>'}</div>
+    <div class="controls"><button class="go" data-key="next" data-next="1" ${done ? '' : 'disabled'}>${marks.length === ROUNDS ? 'See the result' : 'Next round'}</button><button data-key="inside" data-inside="1" ${done ? '' : 'disabled'}>Look inside this one</button>${stop}</div>
+  </div>${score}</div>`);
+}
+
+function playGame(d) {
+  if (d.start) startGame();
+  else if (d.pick) pickWord(d.pick);
+  else if (d.next && game.marks.length < ROUNDS) nextRound();
+  else if (d.next) { game.now = { over: true }; renderGame(); }
+  else if (d.inside) { S.writing = false; setText(game.now.text, true); $('machine').scrollIntoView(); }
+  else if (d.stop) { game.now = null; renderGame(); }
+}
+
 // ---------- links that reopen the page as it is now ----------
 
 function makeLink() {
@@ -487,35 +610,45 @@ function renderSurgery() {
     ? natural ? 'The feature is at its natural strength, so nothing changes.' : `Feature #${f} is silent in this sentence, so there is nothing to remove and the prediction stays the same. Drag right to force it on.`
     : `${S.strength < natural ? S.strength ? 'Weakening' : 'Removing' : natural ? 'Boosting' : 'Forcing on'} feature #${f} moves ${tokenHTML(biggest)} from ${pct(before[biggest])} to <b>${pct(after[biggest])}</b>, the largest change of any token.`;
   $('both').innerHTML = '';
+  renderControl(same ? null : moved(before, after));
+}
+
+// The control for an edit: pushes of the same size in random directions. The fixed seed makes every visit show the same 200.
+const PUSHES = 200;
+const surgerySeen = new Promise(done => new IntersectionObserver((entries, watcher) => { if (entries.some(e => e.isIntersecting)) { watcher.disconnect(); done(); } }).observe($('surgery')));
+function seededRandom(a) {
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 2 ** 32; };
+}
+let latestControl;
+async function renderControl(effect) {
+  const mine = latestControl = {}, box = $('control');
+  if (effect === null) { box.innerHTML = ''; return; }
+  box.innerHTML = `<p class="hint">Comparing with ${PUSHES} random pushes of the same size</p>`;
+  const run = S.run, before = softmax(S.logits), { layer, delta } = currentEdit(), size = Math.hypot(...delta), random = seededRandom(1), moves = [];
+  await surgerySeen;
+  await new Promise(done => setTimeout(done, 300));   // wait until the dial rests
+  for (let end = 0; moves.length < PUSHES;) {
+    if (performance.now() > end) { await frame(); end = performance.now() + 10; }
+    if (latestControl !== mine) return;
+    const push = Float32Array.from(delta, () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random())), scale = size / Math.hypot(...push);
+    moves.push(moved(before, softmax(model.logitsAfterEdit(run, layer, push.map(v => v * scale)))));
+  }
+  moves.sort((a, b) => a - b);
+  const typical = moves[PUSHES / 2], weaker = moves.filter(v => v < effect).length, max = 1.05 * Math.max(effect, moves.at(-1));
+  box.innerHTML = `<h3>Is that a lot?</h3><div class="pushes" aria-hidden="true">${moves.map(v => `<i style="left:${100 * v / max}%"></i>`).join('')}<b style="left:${100 * effect / max}%"></b></div>
+    <p>This edit moves <b>${pct(effect, 0)}</b> of the chance. A random push of the same size typically moves <b>${pct(typical, 0)}</b>. The edit beats <b>${weaker} of ${PUSHES}</b> random pushes${effect <= typical ? ', so it does no more than a typical one' : ''}.</p>
+    <p class="hint">Each thin line is one random push. The thick orange line is your edit. Further right means a bigger change.</p>`;
 }
 
 // ---------- training ----------
 
 const runs = [];
-let data;
-async function trainingData(report) {
-  const collect = async (openings, from, to) => {
-    const X = [], labels = [];
-    for (const [c, nouns] of Object.values(manifest.groups).entries()) for (const w of nouns.slice(from, to)) {
-      for (const o of openings) { X.push(...wasState(o, w)); labels.push(c); }
-      report(labels.length);
-      await frame();
-    }
-    return { X: Float32Array.from(X), labels };
-  };
-  return { train: await collect(manifest.trainOpenings, 0, manifest.trainNouns), test: await collect(manifest.testOpenings, manifest.trainNouns) };
-}
-
-async function renderAuc() {
-  data ??= await trainingData(n => $('aucTable').textContent = `Running the model on sentence ${n}`);
-  const score = ({ X, labels }, c, f) => auc(labels.map((_, r) => S.sae.encode(X.subarray(r * model.d, (r + 1) * model.d))[f]), labels.map(l => l === c));
-  $('aucTable').innerHTML = `<table><tr><th>Group</th><th>Candidate</th><th>Training</th><th>New sentences</th></tr>${Object.keys(manifest.groups).map((g, c) => `<tr><th>${g}</th><td>#${S.sae.focus[c]}</td><td>${pct(score(data.train, c, S.sae.focus[c]), 0)}</td><td>${pct(score(data.test, c, S.sae.focus[c]), 0)}</td></tr>`).join('')}</table>`;
-}
 
 async function train() {
   const k = +$('k').value, status = $('trainStatus');
   $('trainGo').disabled = $('k').disabled = true;
-  data ??= await trainingData(n => status.textContent = `Running the model on training sentences: ${n}`);
+  status.textContent = 'Running the model on the training sentences';
+  await sentenceSets();
   const trainer = new Trainer(data.train.X, model.d, { k, layer: original.layer }), run = { k, loss: [], sae: trainer.sae };
   runs.push(run);
   while (trainer.steps < 1000) {
@@ -527,13 +660,13 @@ async function train() {
     renderCurve();
     await frame();
   }
-  run.seen = explained(run.sae, data.train.X);
-  run.unseen = explained(run.sae, data.test.X);
-  const z = Array.from({ length: data.train.labels.length }, (_, r) => run.sae.encode(data.train.X.subarray(r * model.d, (r + 1) * model.d)));
+  const z = data.train.rows.map(x => run.sae.encode(x));
   run.sae.focus = Object.keys(manifest.groups).map((_, c) => {
     const member = data.train.labels.map(l => l === c), scores = run.sae.bias.map((_, f) => auc(z.map(row => row[f]), member));
     return topIndices(scores, 1)[0];
   });
+  scoreLabels(run.sae);
+  run.done = true;
   status.textContent = 'Done. Try a different limit and compare.';
   $('trainGo').disabled = $('k').disabled = false;
   renderRuns();
@@ -553,10 +686,9 @@ function renderCurve() {
 }
 
 function renderRuns() {
-  const row = (name, r, i) => `<tr><td>${name}</td><td>${r.sae.k}</td><td>${pct(r.seen, 0)}</td><td>${pct(r.unseen, 0)}</td><td>#${r.sae.focus[0]}</td><td><button data-key="${i}" data-run="${i}" aria-pressed="${S.sae === r.sae}">${S.sae === r.sae ? 'In use' : 'Use it above'}</button></td></tr>`;
-  const base = { sae: original, seen: explained(original, data.train.X), unseen: explained(original, data.test.X) };
-  draw('runs', `<table><tr><th>Run</th><th>Features at once</th><th>Explained, training sentences</th><th>Explained, new sentences</th><th>Animal candidate</th><th></th></tr>${row('From the notebook', base, -1)}${runs.filter(r => r.unseen !== undefined).map((r, i) => row(`Yours ${i + 1}`, r, i)).join('')}</table>
-    <p class="hint" style="margin-top:14px">The animal candidate gets a new number each time. Feature numbers are arbitrary slots, so a number from one run says nothing about another. The score on new sentences also shifts between runs, because each run starts from random weights.</p>`);
+  const row = (name, r, i) => `<tr><td>${name}</td><td>${r.sae.k}</td>${Object.values(data).map(set => `<td>${pct(explained(r.sae, set.X), 0)}</td>`).join('')}<td>#${r.sae.focus[0]}</td><td><button data-key="${i}" data-run="${i}" aria-pressed="${S.sae === r.sae}">${S.sae === r.sae ? 'In use' : 'Use it above'}</button></td></tr>`;
+  draw('runs', `<table><tr><th>Run</th><th>At once</th><th>Training sentences</th><th>New nouns</th><th>New openings</th><th>Both new</th><th>Animal candidate</th><th></th></tr>${row('From the notebook', { sae: original }, -1)}${runs.filter(r => r.done).map((r, i) => row(`Yours ${i + 1}`, r, i)).join('')}</table>
+    <p class="hint" style="margin-top:14px">Percentages show how much of the state the SAE explains. New nouns are easy for it, new openings are not. The animal candidate gets a new number each time. Feature numbers are arbitrary slots, so a number from one run says nothing about another. The scores on new openings also shift between runs, because each run starts from random weights. The notebook’s run was a lucky one: ten others trained with the same settings explained 31% to 48% when both were new.</p>`);
 }
 
 // ---------- wiring ----------
@@ -577,7 +709,6 @@ function wire() {
   $('temp').oninput = e => { S.temperature = +e.target.value; $('tempOut').textContent = S.temperature.toFixed(1); renderNext(); if (S.stage === model.layers + 1) renderStage(); };
   onClick('nextBars', ({ id }) => { if (+id !== tok.eos) addToken(+id); });
   wireLayers({ addToken, selectFeature, renderNext });
-  $('aucBox').addEventListener('toggle', e => { if (e.target.open) renderAuc(); });
   onClick('dictionary', d => selectFeature(+d.feature));
   $('rebuild').addEventListener('change', e => { const f = +e.target.value; e.target.checked ? S.off.delete(f) : S.off.add(f); renderRebuild(); });
   onClick('experiments', d => { Object.assign(S, { others: EXPERIMENTS[d.i].others, opening: EXPERIMENTS[d.i].opening }); renderMeaning(); });
@@ -605,6 +736,7 @@ function wire() {
     openStage(l + 1, 1);
     $('machine').scrollIntoView();
   });
+  onClick('game', playGame);
   onClick('swaps', d => { S.swap = null; setText(SWAPS[d.swap][0], true); });
   onClick('swapTokens', d => { chooseSwap(+d.at); $('swapWord').focus(); });
   $('swapForm').onsubmit = e => { e.preventDefault(); const word = $('swapWord').value.trim(); if (word) chooseSwap(S.swap.at, word); };
@@ -616,14 +748,14 @@ function wire() {
   $('k').oninput = e => $('kOut').textContent = e.target.value;
   $('trainGo').onclick = train;
   onClick('runs', d => {
-    const done = runs.filter(r => r.unseen !== undefined);
+    const done = runs.filter(r => r.done);
     S.sae = +d.run < 0 ? original : done[d.run].sae;
     S.feature = S.sae.focus[0];
     S.strength = 0;
     update();
     renderMeaning();
     renderRuns();
-    if ($('aucBox').open) renderAuc();
+    renderLabels();
   });
   let width = innerWidth;
   addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; renderFlow(false); renderStage(); renderScope(); if (runs.length) renderCurve(); } });
@@ -649,12 +781,19 @@ async function load() {
 try {
   await load();
   $('loading').hidden = true;
-  $('machine').hidden = false;
+  $('machine').hidden = $('game').hidden = false;
   for (const id of ['text', 'next', 'story', 'share']) $(id).disabled = false;
   wire();
+  renderGame();
   if (!openLink()) { setText(EXAMPLES[0], true); findHardest(4); }
   await frame();
   renderMeaning();
+  await sentenceSets();
+  scoreLabels(original);
+  renderLabels();
+  renderDictionary();
+  renderMeaning();
+  renderSurgery();
 } catch (error) {
   console.error(error);
   $('loadText').textContent = location.protocol === 'file:'

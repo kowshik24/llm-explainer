@@ -146,6 +146,27 @@ section:nth-of-type(even){background:var(--tint)}
 #output{overflow:hidden}#output>div{width:270px}
 #how{margin-top:12px;width:100%}
 
+/* beat the model */
+.game{background:var(--tint);border-radius:14px;padding:20px 24px;margin:4px 0 24px;scroll-margin-top:12px}
+.game h2{font-size:26px}.game h2+p{margin-top:6px}
+.invite{display:flex;align-items:center;justify-content:space-between;gap:16px 32px}.invite button{flex:none}
+.round{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px 48px;align-items:start}
+.round p+p{margin-top:8px}.round .controls{margin:16px 0 0}
+.tale{font-size:24px;line-height:1.45;max-width:42ch;min-height:3em}
+.gap{font-weight:800;border-bottom:3px solid var(--amber)}
+.blank{display:inline-block;width:90px;height:1em;overflow:hidden;color:transparent;vertical-align:-3px}
+.options{display:grid;gap:6px;margin:18px 0 14px;max-width:620px}
+.option{display:grid;grid-template-columns:110px 118px minmax(0,1fr) 56px;gap:10px;align-items:center;text-align:left;min-height:44px}
+@media(hover:none){button.option:hover:not(:disabled){background:#fff;border-color:#b9b8d6}}
+.option:disabled{opacity:1}.option.right{background:#d9f0e8;border-color:#00755f}.option.wrong{background:#fbe9dc;border-color:#a35600}.option.rest{border-color:var(--line)}
+.option .who{font-size:14.5px;font-weight:700}.option span:last-child{text-align:right;font-weight:400;font-size:15px;font-variant-numeric:tabular-nums}
+.option .track i{display:block;height:10px;min-width:1px;border-radius:0 4px 4px 0;background:var(--attn);animation:grow .7s var(--ease)}
+@keyframes grow{from{width:0}}
+.verdict{min-height:92px}
+.score{display:grid;grid-template-columns:auto auto auto;gap:10px 12px;align-items:center;font-size:17px}
+.marks{display:flex;gap:5px}.marks i{width:13px;height:13px;border-radius:50%;border:2px solid #b9b8d6}
+.marks .hit{background:#00755f;border-color:#00755f}.marks .miss{border-color:#a35600;background:linear-gradient(45deg,transparent 42%,#a35600 42% 58%,transparent 58%)}
+
 /* switches for every part */
 .breakLayout:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:44px;align-items:start}
 #parts{display:grid;grid-template-columns:62px repeat(16,minmax(30px,1fr)) 46px 72px;gap:4px;min-width:720px;padding:4px;font-size:14px;align-items:center;text-align:center}
@@ -255,7 +276,11 @@ section:nth-of-type(even){background:var(--tint)}
 .side th:first-child,#softmaxTable th:first-child,#softmaxTable td:last-child{text-align:left}
 .side .total>*{border-top:1.5px solid var(--line);font-weight:700}.side .pick>*{background:var(--amber-soft)}
 .side p{margin-top:8px}
-#aucTable{max-width:520px;margin-top:14px}#aucTable:empty{display:none}
+#labelTable{min-width:700px;max-width:860px;margin-top:16px}#labelTable tr:first-child th+th{text-align:center}#labelTable tr:nth-child(2) th{text-align:right;font-weight:600;border-bottom:1.5px solid var(--line)}#labelTable .failed{color:#a35600;font-weight:700}
+.later{margin-top:44px;font-size:22px}
+#control{max-width:760px;margin-top:22px;min-height:150px}#control p+p{margin-top:6px}
+.pushes{position:relative;height:44px;border-bottom:1.5px solid #b9b8d6;margin-bottom:12px}
+.pushes i{position:absolute;bottom:0;width:2px;height:26px;margin-left:-1px;background:var(--before);opacity:.22}.pushes b{position:absolute;bottom:0;width:5px;height:44px;margin-left:-2px;border-radius:2px;background:var(--after)}
 
 details{margin-top:18px;max-width:74ch}
 summary{cursor:pointer;font-weight:600;color:var(--attn);padding:4px 0;width:fit-content}
@@ -271,6 +296,8 @@ details p,details ol{margin:8px 0 0}details ol{padding-left:22px}details li{marg
   .hero{padding:12px 0 36px}
   .examples{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px;padding:3px 16px}.examples button{white-space:nowrap}
   #machine:not([hidden]){grid-template-columns:minmax(0,1fr)}
+  .game{padding:16px}.invite{flex-direction:column;align-items:flex-start}.round{grid-template-columns:minmax(0,1fr)}.score{order:-1;justify-content:start}
+  .tale{font-size:21px;min-height:5.8em}.option{grid-template-columns:78px 106px minmax(0,1fr) 50px;gap:6px;padding:8px 10px}.verdict{min-height:128px}
   .both,.breakLayout:not([hidden]){grid-template-columns:minmax(0,1fr)}.breakLayout:not([hidden]){gap:26px}
   .dictionary{grid-template-columns:repeat(16,1fr)}.dictionary button{font-size:12px}
   .line{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin:9px 0}.line canvas{grid-column:1/-1;grid-row:2}
