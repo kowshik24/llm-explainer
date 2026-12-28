@@ -23,6 +23,7 @@
     <textarea id="text" rows="1" spellcheck="false" autocomplete="off" aria-label="Sentence for the model to continue" disabled></textarea>
     <button id="next" class="go" disabled>Add next word</button>
     <button id="story" disabled>Write a story</button>
+    <button id="share" aria-live="polite" disabled>Copy link</button>
   </div>
 </div>
 
@@ -48,6 +49,34 @@
         </div></div>
         <div id="guide" class="guide" hidden></div>
       </div>
+    </div>
+  </section>
+
+  <section id="break">
+    <div class="wrap">
+      <h2>Break it to see what matters</h2>
+      <p>Attention shows where a head looks, not whether it matters. To find out, switch parts off. A part that is off adds nothing, the rest of the model runs for real, and you get a new prediction. Your switches stay put when you change the sentence.</p>
+      <div class="controls" id="breaks" role="group" aria-label="Ready-made breaks"></div>
+      <div class="breakLayout">
+        <div>
+          <div class="scroll" tabindex="0" role="region" aria-label="Switches for every head and every thinking step"><div id="parts"></div></div>
+          <div class="controls"><button id="scan" class="go">Find what matters</button><span class="hint">Switches off one part at a time, with all others working. Numbers show the percent of the chance that moves to other words.</span></div>
+          <div id="effects" role="status"></div>
+        </div>
+        <div>
+          <div class="legend"><span><i class="before"></i>Original</span><span><i class="after"></i>With parts off</span></div>
+          <div id="brokenBars"></div>
+          <p id="brokenNote" class="finding" aria-live="polite"></p>
+        </div>
+      </div>
+      <div class="controls"><button id="continueBroken">Continue both stories</button><span class="hint">Same dice rolls for both, temperature 0.7. The parts stay off for every new word.</span></div>
+      <div id="brokenBoth" class="both"></div>
+      <details><summary>What happens when a part is off?</summary>
+        <ol><li>A head normally hands each token 4 numbers. When it is off, it hands over 4 zeros.</li><li>When a block’s thinking is off, its 256 neurons add nothing.</li><li>The state still passes through, because every block only adds to it. That is why a damaged model still answers.</li></ol>
+        <p>Try “No attention anywhere” on the fox and pie examples. The two predictions become identical, because no word can see another and both sentences end in “was”.</p>
+        <p>With thinking off, the model tends to repeat your last word. The same table turns words into numbers and scores the answer, so a state that has barely changed scores best for the word it started as.</p>
+        <p>Read small numbers with care. Heads can cover for each other, so one that looks useless alone may matter once its partner is off. Large numbers can also exaggerate, because later blocks never met such zeros in training.</p>
+      </details>
     </div>
   </section>
 

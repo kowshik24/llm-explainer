@@ -41,8 +41,8 @@ output{font-variant-numeric:tabular-nums;font-weight:700}
 .prompt .wrap{display:flex;gap:10px;align-items:flex-start}
 .prompt textarea{flex:1;min-width:0;resize:none;border:0;border-radius:10px;background:#fff;padding:12px 16px;font-size:20px;line-height:1.4;max-height:116px;min-height:52px}
 .prompt button{min-height:52px;white-space:nowrap}
-.prompt #story{background:transparent;border-color:#7f7cd6;color:#fff}
-.prompt #story:hover:not(:disabled){background:var(--indigo-deep);border-color:#fff}
+.prompt #story,.prompt #share{background:transparent;border-color:#7f7cd6;color:#fff}
+.prompt #story:hover:not(:disabled),.prompt #share:hover:not(:disabled){background:var(--indigo-deep);border-color:#fff}
 .prompt :focus-visible{outline-color:var(--amber)}
 
 section{padding:76px 0}
@@ -123,7 +123,7 @@ section:nth-of-type(even){background:var(--tint)}
 .pair{display:grid;grid-template-columns:110px minmax(0,1fr) 150px;gap:14px;align-items:center;padding:5px 0}
 .pairBar{display:grid;gap:2px}
 .pair>span:last-child{font-size:15px;font-variant-numeric:tabular-nums;text-align:right}
-.both{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;overflow-wrap:anywhere}
 .both div{font-size:19px;line-height:1.55;min-height:0}
 .both h3{display:flex;align-items:center;gap:8px}
 .both h3 i{width:14px;height:10px;border-radius:2px;background:var(--before)}
@@ -145,6 +145,16 @@ section:nth-of-type(even){background:var(--tint)}
 #walk{margin-top:16px}
 #output{overflow:hidden}#output>div{width:270px}
 #how{margin-top:12px;width:100%}
+
+/* switches for every part */
+.breakLayout{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:44px;align-items:start}
+#parts{display:grid;grid-template-columns:62px repeat(16,minmax(30px,1fr)) 46px 72px;gap:4px;min-width:720px;padding:4px;font-size:14px;align-items:center;text-align:center}
+#parts>b{text-align:left;white-space:nowrap}#parts>span{color:var(--soft)}
+#parts button{min-height:34px;padding:0;border-radius:5px;font-size:13.5px;font-variant-numeric:tabular-nums;transition:background .3s}
+#parts .all{border-color:transparent;background:none;color:var(--attn)}
+#parts button[aria-checked=false]{background:#a35600;border-color:#a35600;color:#fff}
+#effects p+p{margin-top:8px}#effects .small{margin-left:6px}
+.breakLayout .pair{grid-template-columns:86px minmax(0,1fr) 132px}
 
 /* a layer, opened in place */
 #stage{position:absolute;overflow:hidden;z-index:3}
@@ -248,7 +258,7 @@ details p,details ol{margin:8px 0 0}details ol{padding-left:22px}details li{marg
   .hero{padding:12px 0 36px}
   .examples{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px;padding:3px 16px}.examples button{white-space:nowrap}
   #machine:not([hidden]){grid-template-columns:minmax(0,1fr)}
-  .both{grid-template-columns:minmax(0,1fr)}
+  .both,.breakLayout{grid-template-columns:minmax(0,1fr)}.breakLayout{gap:26px}
   .dictionary{grid-template-columns:repeat(16,1fr)}.dictionary button{font-size:12px}
   .line{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin:9px 0}.line canvas{grid-column:1/-1;grid-row:2}
   .scale{margin-left:0}.group{grid-template-columns:1fr;gap:5px}

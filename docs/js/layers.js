@@ -389,10 +389,10 @@ function showGuide(box, part, where, buttons) {
 
 // ---------- opening layers and moving between steps ----------
 
+export const stepCount = s => s === 0 ? 4 : s > model.layers ? 3 : 6;
 function neighbour(direction) {
-  const count = s => s === 0 ? 4 : s > model.layers ? 3 : 6;
   let s = S.stage, step = S.step + direction;
-  if (step < 0) { s--; step = s < 0 ? 0 : count(s) - 1; } else if (step >= count(s)) { s++; step = 0; }
+  if (step < 0) { s--; step = s < 0 ? 0 : stepCount(s) - 1; } else if (step >= stepCount(s)) { s++; step = 0; }
   return s < 0 || s > model.layers + 1 ? null : [s, step];
 }
 

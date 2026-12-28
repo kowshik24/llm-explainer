@@ -1,6 +1,6 @@
 import { build, softmax, topIndices, Trainer, explained, auc } from './engine.js';
-import { $, esc, pct, num, peak, frame, S, tok, model, original, manifest, setModel, last, stateAt, tokenHTML, tokenText, signed, mix, paint, showTip, hideTip, draw, onClick } from './shared.js';
-import { renderFlow, renderStage, renderGuesses, openStage, findHardest, renderScope, wireLayers } from './layers.js';
+import { $, esc, pct, num, peak, frame, S, tok, model, original, manifest, setModel, last, stateAt, tokenHTML, tokenText, signed, violet, mix, paint, showTip, hideTip, draw, onClick } from './shared.js';
+import { renderFlow, renderStage, renderGuesses, openStage, stepCount, findHardest, renderScope, wireLayers } from './layers.js';
 
 const EXAMPLES = ['Mia saw that the fox was', 'Mia saw that the pie was', 'Mia saw that the boy was', 'Suddenly the fox was', 'Once upon a time, there was a little'];
 const OTHERS = ['boy', 'girl', 'man', 'king', 'dragon', 'robot', 'toy', 'tree'];
@@ -21,7 +21,7 @@ function update(wave = false) {
   S.run = model.forward(S.ids);
   S.logits = model.logits(S.run);
   S.z = S.sae.encode(stateAt(S.run, S.sae.layer, last()));
-  S.focus = S.pair = S.guesses = null;
+  S.focus = S.pair = S.guesses = S.effects = null;
   S.off.clear();
   for (const b of $('examples').children) b.setAttribute('aria-pressed', b.dataset.text === text);
   // A long text does not fit the input box, so also show it in full.
@@ -35,6 +35,7 @@ function update(wave = false) {
 function renderDetails() {
   renderGuesses();
   renderStage();
+  renderBroken();
   renderDictionary();
   renderScope();
   renderRebuild();
@@ -174,6 +175,153 @@ function renderMeaning() {
     : 'stays silent for every word here. The same nouns, a different opening, and the clue is gone. A feature depends on the whole sentence.');
 }
 
+// ---------- comparing two predictions ----------
+
+function compare(box, before, after) {
+  const change = before.map((p, i) => Math.abs(after[i] - p)), same = after === before || peak(change) < 5e-5;
+  const rows = topIndices(same ? before : change, 7).sort((a, b) => before[b] - before[a]);
+  const max = Math.max(...rows.map(i => Math.max(before[i], after[i])));
+  $(box).innerHTML = rows.map(i => `<div class="pair">${tokenHTML(i)}<span class="pairBar"><i style="width:${100 * before[i] / max}%"></i><i style="width:${100 * after[i] / max}%"></i></span><span>${pct(before[i])} → <b>${pct(after[i])}</b></span></div>`).join('');
+  return { same, biggest: topIndices(change, 1)[0] };
+}
+
+// Tells the story twice, once intact and once with the given change, using the same dice rolls.
+async function continueStories(button, box, label, change) {
+  const start = S.ids.slice(), dice = Array.from({ length: 40 }, Math.random);
+  const paths = [{ ids: start.slice() }, { ids: start.slice(), change }];
+  button.disabled = true;
+  box.innerHTML = ['Original', label].map(n => `<div><h3><i></i>${n}</h3><p></p></div>`).join('');
+  const boxes = box.querySelectorAll('p');
+  for (const u of dice) {
+    if (!boxes[0].isConnected) break;   // the sentence or the change is no longer the same
+    paths.forEach((path, i) => {
+      if (path.done || path.ids.length >= model.maxTokens) return;
+      const id = sample(softmax(model.logits(model.forward(path.ids, path.change)), .7), u);
+      if (id === tok.eos) { path.done = true; return; }
+      path.ids.push(id);
+      boxes[i].innerHTML = `<span class="given">${esc(tok.decode(start))}</span><mark>${esc(tok.decode(path.ids.slice(start.length)))}</mark>`;
+    });
+    await frame();
+  }
+  button.disabled = false;
+}
+
+// ---------- switching parts off ----------
+
+const headsOf = l => Array.from({ length: model.heads }, (_, n) => `${l}.${n}`);
+const blocks = () => Array.from({ length: model.layers }, (_, l) => l);
+const allParts = () => blocks().flatMap(l => [...headsOf(l), l + '.think']);
+const partName = key => { const [l, n] = key.split('.'); return `Block ${+l + 1}, ${n === 'think' ? 'thinking' : 'head ' + (+n + 1)}`; };
+const isBroken = keys => keys.every(k => S.broken.has(k));
+const BREAKS = {
+  'Block 1 stops thinking': () => ['0.think'],
+  'Block 2 loses its heads': () => headsOf(1),
+  'No attention anywhere': () => blocks().flatMap(headsOf),
+  'No thinking anywhere': () => blocks().map(l => l + '.think'),
+};
+const predict = broken => softmax(model.logits(model.forward(S.ids, { broken: new Set(broken) })));
+
+function partLook(key) {
+  if (S.broken.has(key)) return { text: 'off', style: '', tip: partName(key) + ' is switched off' };
+  const move = S.effects?.get(key);
+  if (move === undefined) return { text: '', style: '', tip: partName(key) + ' is working' };
+  const shade = move ** .7;
+  return { text: Math.round(100 * move), style: `background:rgb(${violet(shade)});${shade > .68 ? 'color:#fff' : ''}`, tip: `${partName(key)}: switching off only this moves ${pct(move, 0)} of the chance` };
+}
+
+function renderBroken() {
+  draw('breaks', Object.entries(BREAKS).map(([name, keys]) => `<button data-key="${name}" data-name="${name}" aria-pressed="${isBroken(keys()) && keys().length === S.broken.size}">${name}</button>`).join('')
+    + `<button data-key="repair" data-repair="1" ${S.broken.size ? '' : 'disabled'}>Repair everything</button>`);
+  const part = key => { const { text, style, tip } = partLook(key); return `<button role="switch" data-key="${key}" data-part="${key}" aria-checked="${!S.broken.has(key)}" aria-label="${partName(key)}" data-tip="${tip}" style="${style}">${text}</button>`; };
+  draw('parts', `<span></span>${headsOf(0).map((_, n) => `<span>${n + 1}</span>`).join('')}<span></span><span>Thinking</span>`
+    + blocks().map(l => `<b>Block ${l + 1}</b>${headsOf(l).map(part).join('')}<button class="all" role="switch" data-key="all${l}" data-all="${l}" aria-checked="${!isBroken(headsOf(l))}" aria-label="All heads of block ${l + 1}">All</button>${part(l + '.think')}`).join(''));
+  const before = softmax(S.logits), after = S.broken.size ? predict(S.broken) : before;
+  compare('brokenBars', before, after);
+  const [was, now] = [before, after].map(p => topIndices(p, 1)[0]);
+  $('brokenNote').innerHTML = !S.broken.size ? 'Everything is working. Switch any square off to see what it was doing.'
+    : `<b>${pct(moved(before, after), 0)}</b> of the chance moved to other words. `
+    + (was === now ? `The favourite is still ${tokenHTML(was)}, at ${pct(after[now])} instead of ${pct(before[was])}.` : `The favourite was ${tokenHTML(was)} and is now ${tokenHTML(now)}, at ${pct(after[now])}.`)
+    + (now === S.ids[last()] && now !== was ? ' The model is repeating your last word.' : '');
+  $('brokenBoth').innerHTML = '';
+  $('continueBroken').disabled = !S.broken.size;
+  renderEffects();
+}
+
+const moved = (before, after) => before.reduce((sum, p, i) => sum + Math.abs(after[i] - p), 0) / 2;
+
+// Switches off one part at a time and records how far the prediction moves.
+async function findWhatMatters() {
+  const run = S.run, before = softmax(S.logits), keys = allParts();
+  S.effects = new Map();
+  $('scan').disabled = true;
+  renderBroken();
+  for (const [i, key] of keys.entries()) {
+    S.effects.set(key, moved(before, predict([key])));
+    const button = $('parts').querySelector(`[data-part="${key}"]`), { text, style, tip } = partLook(key);
+    button.textContent = text; button.style.cssText = style; button.dataset.tip = tip;
+    $('effects').textContent = `Switching off part ${i + 1} of ${keys.length}, one at a time`;
+    await frame();
+    if (S.run !== run) break;   // a new sentence needs a new scan
+  }
+  $('scan').disabled = false;
+  renderEffects();
+}
+
+function renderEffects() {
+  if (S.effects?.size !== allParts().length) { if (!S.effects) $('effects').innerHTML = ''; return; }
+  const T = S.ids.length, heads = blocks().flatMap(headsOf).map(key => {
+    const [l, n] = key.split('.').map(Number), row = S.run.blocks[l].weights.subarray((n * T + last()) * T, (n * T + last()) * T + last());
+    const at = row.length ? topIndices(row, 1)[0] : 0;
+    return { key, move: S.effects.get(key), at, look: row[at] ?? 0 };
+  });
+  const best = heads.reduce((a, b) => b.move > a.move ? b : a), looker = heads.reduce((a, b) => b.look > a.look ? b : a);
+  $('effects').innerHTML = `<p>Of the 128 heads, <b>${partName(best.key).toLowerCase()}</b> matters most here. Without it, ${pct(best.move, 0)} of the chance moves. <button class="small" data-look="${best.key}">See where it looks</button></p>`
+    + (looker.look && looker.move < best.move / 2 ? `<p>Looking hard is not the same as mattering. From ${tokenHTML(S.ids[last()])}, <b>${partName(looker.key).toLowerCase()}</b> looks hardest, with ${pct(looker.look, 0)} on ${tokenHTML(S.ids[looker.at])}. Without it, only ${pct(looker.move, 0)} moves.</p>` : '');
+}
+
+function flip(keys) {
+  const off = isBroken(keys);
+  for (const k of keys) off ? S.broken.delete(k) : S.broken.add(k);
+  renderBroken();
+}
+
+// ---------- links that reopen the page as it is now ----------
+
+function makeLink() {
+  const q = new URLSearchParams({ text: $('text').value });
+  if (S.stage !== null) { q.set('layer', S.stage); q.set('step', S.step); q.set('head', S.head); }
+  if (S.focus !== null) q.set('token', S.focus);
+  if (S.broken.size) q.set('off', [...S.broken].join(' '));
+  return '#' + q;
+}
+
+function openLink() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (!q.has('text')) return false;
+  const whole = (name, max) => Math.min(Math.max(Math.trunc(q.get(name)) || 0, 0), max);
+  const off = (q.get('off') ?? '').split(' ');
+  S.writing = false;
+  S.broken = new Set(allParts().filter(k => off.includes(k)));
+  setText(q.get('text'), true);
+  findHardest(4);
+  S.pair = null;
+  if (q.has('head')) S.head = whole('head', model.heads - 1);
+  if (q.has('token')) { S.focus = whole('token', last()); renderFlow(); renderGuesses(); }
+  if (q.has('layer')) { const layer = whole('layer', model.layers + 1); openStage(layer, whole('step', stepCount(layer) - 1)); }
+  else {
+    if (S.stage !== null) openStage(null);
+    if (S.broken.size) $('break').scrollIntoView();
+  }
+  return true;
+}
+
+async function copyLink() {
+  history.replaceState(null, '', makeLink());
+  const done = await navigator.clipboard.writeText(location.href).then(() => 'Copied', () => 'See address bar');
+  $('share').textContent = done;
+  setTimeout(() => $('share').textContent = 'Copy link', 2000);
+}
+
 // ---------- editing a feature ----------
 
 const currentEdit = () => ({ layer: S.sae.layer, position: last(), delta: S.sae.write(S.feature, S.strength - S.z[S.feature]) });
@@ -190,35 +338,11 @@ function renderSurgery() {
   $('natural').style.left = `calc(${100 * share}% + ${8 - 16 * share}px)`;
 
   const before = softmax(S.logits), after = S.strength === natural ? before : softmax(model.logits(model.forward(S.ids, { edit: currentEdit() })));
-  const change = before.map((p, i) => Math.abs(after[i] - p)), same = after === before || peak(change) < 5e-5;
-  const rows = topIndices(same ? before : change, 7).sort((a, b) => before[b] - before[a]);
-  const max = Math.max(...rows.map(i => Math.max(before[i], after[i])));
-  $('edited').innerHTML = rows.map(i => `<div class="pair">${tokenHTML(i)}<span class="pairBar"><i style="width:${100 * before[i] / max}%"></i><i style="width:${100 * after[i] / max}%"></i></span><span>${pct(before[i])} → <b>${pct(after[i])}</b></span></div>`).join('');
-  const biggest = topIndices(change, 1)[0];
+  const { same, biggest } = compare('edited', before, after);
   $('editNote').innerHTML = same
     ? natural ? 'The feature is at its natural strength, so nothing changes.' : `Feature #${f} is silent in this sentence, so there is nothing to remove and the prediction stays the same. Drag right to force it on.`
     : `${S.strength < natural ? S.strength ? 'Weakening' : 'Removing' : natural ? 'Boosting' : 'Forcing on'} feature #${f} moves ${tokenHTML(biggest)} from ${pct(before[biggest])} to <b>${pct(after[biggest])}</b>, the largest change of any token.`;
   $('both').innerHTML = '';
-}
-
-async function continueBoth() {
-  const button = $('continueBoth'), start = S.ids.slice(), edit = currentEdit(), dice = Array.from({ length: 40 }, Math.random);
-  const paths = [{ ids: start.slice() }, { ids: start.slice(), edit }];
-  button.disabled = true;
-  $('both').innerHTML = ['Original', 'After edit'].map(n => `<div><h3><i></i>${n}</h3><p></p></div>`).join('');
-  const boxes = $('both').querySelectorAll('p');
-  for (const u of dice) {
-    if (!boxes[0].isConnected) break;   // the sentence or the edit changed meanwhile
-    paths.forEach((path, i) => {
-      if (path.done || path.ids.length >= model.maxTokens) return;
-      const id = sample(softmax(model.logits(model.forward(path.ids, { edit: path.edit })), .7), u);
-      if (id === tok.eos) { path.done = true; return; }
-      path.ids.push(id);
-      boxes[i].innerHTML = `<span class="given">${esc(tok.decode(start))}</span><mark>${esc(tok.decode(path.ids.slice(start.length)))}</mark>`;
-    });
-    await frame();
-  }
-  button.disabled = false;
 }
 
 // ---------- training ----------
@@ -326,7 +450,20 @@ function wire() {
   onClick('surgeryFeatures', d => selectFeature(+d.feature));
   $('strength').oninput = e => { S.strength = +e.target.value; renderSurgery(); };
   $('undo').onclick = () => { S.strength = S.z[S.feature]; renderSurgery(); };
-  $('continueBoth').onclick = continueBoth;
+  $('continueBoth').onclick = () => continueStories($('continueBoth'), $('both'), 'After edit', { edit: currentEdit() });
+  onClick('breaks', d => { S.broken = new Set(d.repair ? [] : BREAKS[d.name]()); renderBroken(); });
+  onClick('parts', d => flip(d.all ? headsOf(d.all) : [d.part]));
+  $('scan').onclick = findWhatMatters;
+  onClick('effects', ({ look }) => {
+    const [l, n] = look.split('.').map(Number);
+    S.head = n;
+    S.focus = S.pair = null;
+    openStage(l + 1, 1);
+    $('machine').scrollIntoView();
+  });
+  $('continueBroken').onclick = () => continueStories($('continueBroken'), $('brokenBoth'), 'With parts off', { broken: new Set(S.broken) });
+  $('share').onclick = copyLink;
+  addEventListener('hashchange', openLink);
   $('k').oninput = e => $('kOut').textContent = e.target.value;
   $('trainGo').onclick = train;
   onClick('runs', d => {
@@ -364,10 +501,9 @@ try {
   await load();
   $('loading').hidden = true;
   $('machine').hidden = false;
-  for (const id of ['text', 'next', 'story']) $(id).disabled = false;
+  for (const id of ['text', 'next', 'story', 'share']) $(id).disabled = false;
   wire();
-  setText(EXAMPLES[0], true);
-  findHardest(4);
+  if (!openLink()) { setText(EXAMPLES[0], true); findHardest(4); }
   await frame();
   renderMeaning();
 } catch (error) {

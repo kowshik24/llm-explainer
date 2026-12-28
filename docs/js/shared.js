@@ -11,7 +11,7 @@ export function setModel(parts, m) { ({ tok, model, sae: original } = parts); ma
 // Everything on the page is drawn from this state.
 export const S = { ids: [], run: null, logits: null, temperature: 1, focus: null, head: 0, pair: null,
   stage: null, step: 0, saeStep: 0,   // stage 0 is the embedding, 1 to 8 are blocks, 9 picks the next word
-  sae: null, feature: 0, off: new Set(), strength: 0, opening: 'Mia saw that the', others: false, words: [], writing: false };
+  sae: null, feature: 0, off: new Set(), broken: new Set(), effects: null, strength: 0, opening: 'Mia saw that the', others: false, words: [], writing: false };
 
 export const last = () => S.ids.length - 1;
 export const stateAt = (run, layer, t) => run.states[layer].subarray(t * model.d, (t + 1) * model.d);

@@ -97,15 +97,16 @@ export class Model {
   }
 
   // edit = { layer, position, delta } adds delta to one token's state right after that block.
+  // broken lists switched-off parts, which then add nothing: '3.12' is head 12 of block 3, '3.think' its neurons (blocks and heads count from 0).
   // stopAfter skips later blocks when only an early state is needed.
-  forward(ids, { edit, stopAfter = this.layers } = {}) {
+  forward(ids, { edit, broken, stopAfter = this.layers } = {}) {
     const { d, w } = this, T = ids.length;
     const h = new Float32Array(T * d);
     for (let t = 0; t < T; t++)
       for (let i = 0; i < d; i++) h[t * d + i] = w['wte.weight'][ids[t] * d + i] + w['wpe.weight'][t * d + i];
     const states = [h.slice()], blocks = [];
     for (let l = 0; l < stopAfter; l++) {
-      blocks.push(this.block(h, T, `h.${l}.`));
+      blocks.push(this.block(h, T, l, broken));
       if (edit?.layer === l + 1) for (let i = 0; i < d; i++) h[edit.position * d + i] += edit.delta[i];
       states.push(l === this.layers - 1 ? this.norm(h, 'ln_f') : h.slice());
     }
@@ -113,19 +114,20 @@ export class Model {
   }
 
   // Updates h in place and returns every intermediate result, so the page can show them.
-  block(h, T, name) {
-    const { d, heads, w } = this, dh = d / heads;
+  block(h, T, l, broken) {
+    const { d, heads } = this, dh = d / heads, name = `h.${l}.`;
     const before = h.slice(), normed = this.norm(h, name + 'ln_1');
     const at = name + 'attn.attention.';
     const q = this.linear(normed, at + 'q_proj', d), k = this.linear(normed, at + 'k_proj', d), v = this.linear(normed, at + 'v_proj', d);
     const mixed = new Float32Array(T * d), weights = new Float32Array(heads * T * T);
     for (let n = 0; n < heads; n++) for (let t = 0; t < T; t++) {
+      const off = broken?.has(`${l}.${n}`);
       const scores = new Float32Array(t + 1);   // only this token and earlier ones
       const here = t * d + n * dh;
       for (let s = 0; s <= t; s++) scores[s] = dot(q, here, k, s * d + n * dh, dh);
       const a = softmax(scores);
       weights.set(a, (n * T + t) * T);
-      for (let i = 0; i < dh; i++) {
+      if (!off) for (let i = 0; i < dh; i++) {
         let sum = 0;
         for (let s = 0, j = n * dh + i; s <= t; s++, j += d) sum += a[s] * v[j];
         mixed[here + i] = sum;
@@ -140,6 +142,7 @@ export class Model {
       neurons[i] = 0.5 * u * (1 + Math.tanh(c * (u + 0.044715 * u * u * u)));
     }
     const thought = this.linear(neurons, name + 'mlp.c_proj', d);
+    if (broken?.has(l + '.think')) thought.fill(0);
     for (let i = 0; i < h.length; i++) h[i] += thought[i];
     return { before, normed, q, k, v, weights, mixed, attended, middle, neuronsIn, neurons, thought, after: h.slice() };
   }

@@ -24,6 +24,10 @@ if (only !== 'training') for (const r of JSON.parse(read('./fixtures.json'))) {
   check('probabilities', gap(r.top.map(t => p[t]), r.p), .0005);
   check('block parts add up', Math.max(...run.blocks.map(b => gap(b.after, b.before.map((v, i) => v + b.attended[i] + b.thought[i])))), 1e-5);
   check('last guess is the prediction', gap(softmax(model.guess(run.blocks.at(-1).after.subarray(-model.d))), p), 1e-6);
+  const without = keys => model.forward(ids, { broken: new Set(keys) }), end = r => model.logits(r), heads = l => Array.from({ length: model.heads }, (_, n) => `${l}.${n}`);
+  check('nothing switched off changes nothing', gap(end(without([])), end(run)), 0);
+  check('a switched-off head adds nothing', Math.max(...ids.flatMap((_, t) => [...without(['2.13']).blocks[2].mixed.subarray(t * model.d + 52, t * model.d + 56)].map(Math.abs))), 0);
+  check('without attention only the last word and its place count', gap(end(without(run.blocks.flatMap((_, l) => heads(l)))), end(model.forward(ids.map((id, t) => t === ids.length - 1 ? id : 0), { broken: new Set(run.blocks.flatMap((_, l) => heads(l))) }))), 0);
   const z = sae.encode(run.states[sae.layer].subarray(-model.d)), f = sae.focus[0];
   check('SAE features', gap(z, r.z), .01);
   check('SAE picks the same features', gap([...z].map(Boolean), r.z.map(Boolean)), 0);
